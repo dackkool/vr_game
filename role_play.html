@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小朋友公仔劇場 - 關節與四肢互動版</title>
+  <style>
+    :root {
+      --bg: #12151c;
+      --panel: #1c212b;
+      --accent: #4f8cff;
+      --accent-2: #22c55e;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #2e3646;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+    .steps {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .step-badge {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      background: #273041;
+      color: var(--muted);
+      border: 1px solid transparent;
+    }
+    .step-badge.active {
+      background: rgba(79, 140, 255, 0.18);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 16px;
+      padding: 16px;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    label {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input[type="file"] {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    input[type="range"] {
+      width: 100%;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button {
+      background: #2a3344;
+      color: var(--text);
+      border: 1px solid #3c485e;
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: 0.15s ease;
+    }
+    button:hover { background: #354157; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.success {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+      color: #08130c;
+      font-weight: 700;
+    }
+    .stage-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      min-height: 480px;
+    }
+    canvas#stage {
+      max-width: 100%;
+      max-height: 72vh;
+      border-radius: 10px;
+      background: repeating-conic-gradient(#262c38 0% 25%, #1e232d 0% 50%) 50% / 20px 20px;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas#stage:active { cursor: grabbing; }
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .status {
+      font-size: 0.82rem;
+      color: #93c5fd;
+    }
+    .color-swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid #fff;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    video#camVideo { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎭 小朋友公仔劇場（去底＋關節編輯＋四肢控制）</h1>
+    <div class="steps">
+      <span id="badge-edit" class="step-badge active">1. 上傳公仔＆編輯關節</span>
+      <span id="badge-play" class="step-badge">2. 四肢互動劇場</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- 左側控制面板 -->
+    <aside class="panel">
+      <div class="control-group">
+        <div class="section-title">第一步：上傳公仔畫（單一色背景）</div>
+        <label>選擇公仔圖片</label>
+        <input type="file" id="puppetInput" accept="image/*" />
+
+        <div class="row">
+          <span>背景色：</span>
+          <span id="bgSwatch" class="color-swatch" style="background:#ffffff;"></span>
+          <button id="pickBgBtn" type="button">點畫布取背景色</button>
+        </div>
+
+        <label>去底容差（Tolerance）：<span id="tolVal">35</span></label>
+        <input type="range" id="tolSlider" min="5" max="140" value="35" />
+
+        <div class="row">
+          <button id="autoJointBtn" type="button">重新自動放關節</button>
+          <button id="toggleSkeletonBtn" type="button">顯示/隱藏關節：開</button>
+        </div>
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+
+      <div class="control-group">
+        <div class="section-title">第二步：背景設定</div>
+        <div class="row">
+          <button id="bgCamBtn" type="button">前置鏡頭 Live</button>
+          <button id="bgImgBtn" type="button">上傳背景圖</button>
+          <button id="bgNoneBtn" type="button">透明棋盤</button>
+        </div>
+        <input type="file" id="bgInput" accept="image/*" style="display:none;" />
+        <label><input type="checkbox" id="mirrorCam" checked /> 前置鏡頭鏡像翻轉</label>
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+
+      <div class="control-group">
+        <div class="section-title">第三步：開始演話劇</div>
+        <button id="startPlayBtn" class="success" type="button">▶ 啟動鏡頭四肢控制</button>
+        <button id="stopPlayBtn" type="button" style="display:none;">⏸ 回到關節編輯模式</button>
+        <div class="row">
+          <button id="snapBtn" type="button">📸 拍照存檔</button>
+          <button id="recBtn" type="button">⏺ 錄製短片</button>
+        </div>
+        <div id="statusText" class="status">請先上傳一張單色背景的公仔畫</div>
+      </div>
+    </aside>
+
+    <!-- 右側畫布舞台 -->
+    <section class="stage-wrap">
+      <canvas id="stage" width="960" height="600"></canvas>
+      <div id="hintText" class="hint">
+        提示：在「關節編輯模式」可直接拖曳紅點調整關節位置；按「點畫布取背景色」可修正去底顏色。
+      </div>
+    </section>
+  </main>
+
+  <video id="camVideo" playsinline autoplay muted></video>
+
+  <!-- MediaPipe Pose (Tasks Vision) -->
+  <script type="module">
+    import {
+      PoseLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const stage = document.getElementById("stage");
+    const ctx = stage.getContext("2d");
+    const camVideo = document.getElementById("camVideo");
+
+    const puppetInput = document.getElementById("puppetInput");
+    const bgInput = document.getElementById("bgInput");
+    const tolSlider = document.getElementById("tolSlider");
+    const tolVal = document.getElementById("tolVal");
+    const bgSwatch = document.getElementById("bgSwatch");
+    const pickBgBtn = document.getElementById("pickBgBtn");
+    const autoJointBtn = document.getElementById("autoJointBtn");
+    const toggleSkeletonBtn = document.getElementById("toggleSkeletonBtn");
+    const bgCamBtn = document.getElementById("bgCamBtn");
+    const bgImgBtn = document.getElementById("bgImgBtn");
+    const bgNoneBtn = document.getElementById("bgNoneBtn");
+    const mirrorCamCheckbox = document.getElementById("mirrorCam");
+    const startPlayBtn = document.getElementById("startPlayBtn");
+    const stopPlayBtn = document.getElementById("stopPlayBtn");
+    const snapBtn = document.getElementById("snapBtn");
+    const recBtn = document.getElementById("recBtn");
+    const statusText = document.getElementById("statusText");
+    const hintText = document.getElementById("hintText");
+    const badgeEdit = document.getElementById("badge-edit");
+    const badgePlay = document.getElementById("badge-play");
+
+    // 離線畫布：原始圖、去底後公仔
+    const rawCanvas = document.createElement("canvas");
+    const rawCtx = rawCanvas.getContext("2d");
+    const cutoutCanvas = document.createElement("canvas");
+    const cutoutCtx = cutoutCanvas.getContext("2d");
+
+    let rawImg = null;
+    let bgColor = { r: 255, g: 255, b: 255 };
+    let pickingBg = false;
+    let showSkeleton = true;
+    let mode = "edit"; // "edit" | "play"
+    let bgMode = "none"; // "none" | "cam" | "img"
+    let bgImg = null;
+    let camStream = null;
+
+    // 公仔放置框（在 stage 座標系）
+    let puppetBox = { x: 340, y: 80, w: 280, h: 420 };
+
+    // 關節點（相對 puppetBox 的歸一化座標 0..1）
+    const DEFAULT_JOINTS = {
+      head:      { x: 0.50, y: 0.14 },
+      neck:      { x: 0.50, y: 0.26 },
+      lShoulder: { x: 0.34, y: 0.30 },
+      lElbow:    { x: 0.22, y: 0.48 },
+      lWrist:    { x: 0.14, y: 0.65 },
+      rShoulder: { x: 0.66, y: 0.30 },
+      rElbow:    { x: 0.78, y: 0.48 },
+      rWrist:    { x: 0.86, y: 0.65 },
+      hip:       { x: 0.50, y: 0.56 },
+      lHip:      { x: 0.40, y: 0.58 },
+      lKnee:     { x: 0.38, y: 0.78 },
+      lAnkle:    { x: 0.36, y: 0.95 },
+      rHip:      { x: 0.60, y: 0.58 },
+      rKnee:     { x: 0.62, y: 0.78 },
+      rAnkle:    { x: 0.64, y: 0.95 }
+    };
+
+    const BONES = [
+      ["head", "neck"],
+      ["neck", "hip"],
+      ["neck", "lShoulder"],
+      ["lShoulder", "lElbow"],
+      ["lElbow", "lWrist"],
+      ["neck", "rShoulder"],
+      ["rShoulder", "rElbow"],
+      ["rElbow", "rWrist"],
+      ["hip", "lHip"],
+      ["lHip", "lKnee"],
+      ["lKnee", "lAnkle"],
+      ["hip", "rHip"],
+      ["rHip", "rKnee"],
+      ["rKnee", "rAnkle"]
+    ];
+
+    let joints = structuredClone(DEFAULT_JOINTS);
+    let draggingJoint = null;
+
+    // MediaPipe PoseLandmarker
+    let poseLandmarker = null;
+    let lastVideoTime = -1;
+    let latestLandmarks = null;
+
+    // 錄影狀態
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    function updateBgSwatch() {
+      bgSwatch.style.background = `rgb(${bgColor.r}, ${bgColor.g}, ${bgColor.b})`;
+    }
+
+    function applyBackgroundRemoval() {
+      if (!rawImg) return;
+      const w = rawImg.naturalWidth;
+      const h = rawImg.naturalHeight;
+      rawCanvas.width = cutoutCanvas.width = w;
+      rawCanvas.height = cutoutCanvas.height = h;
+
+      rawCtx.clearRect(0, 0, w, h);
+      rawCtx.drawImage(rawImg, 0, 0);
+
+      const imgData = rawCtx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      const tol = Number(tolSlider.value);
+      const tolSq = tol * tol * 3;
+
+      // 從邊緣做 flood-fill 去底，避免把公仔內部白色眼睛/衣服誤去底
+      const visited = new Uint8Array(w * h);
+      const queue = [];
+
+      const matchesBg = (idx) => {
+        const dr = data[idx] - bgColor.r;
+        const dg = data[idx + 1] - bgColor.g;
+        const db = data[idx + 2] - bgColor.b;
+        return (dr * dr + dg * dg + db * db) <= tolSq;
+      };
+
+      for (let x = 0; x < w; x++) {
+        queue.push(x, 0);
+        queue.push(x, h - 1);
+      }
+      for (let y = 0; y < h; y++) {
+        queue.push(0, y);
+        queue.push(w - 1, y);
+      }
+
+      let head = 0;
+      while (head < queue.length) {
+        const x = queue[head++];
+        const y = queue[head++];
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        const p = y * w + x;
+        if (visited[p]) continue;
+        visited[p] = 1;
+
+        const idx = p * 4;
+        if (matchesBg(idx)) {
+          data[idx + 3] = 0;
+          queue.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+        }
+      }
+
+      cutoutCtx.putImageData(imgData, 0, 0);
+
+      // 自動計算非透明區域邊界，調整 puppetBox 比例
+      let minX = w, minY = h, maxX = 0, maxY = 0, hasPixel = false;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (data[(y * w + x) * 4 + 3] > 20) {
+            hasPixel = true;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (hasPixel && maxX > minX && maxY > minY) {
+        const bw = maxX - minX;
+        const bh = maxY - minY;
+        const targetH = stage.height * 0.72;
+        const scale = targetH / bh;
+        const targetW = Math.min(stage.width * 0.6, bw * scale);
+        puppetBox = {
+          x: (stage.width - targetW) / 2,
+          y: (stage.height - targetH) / 2,
+          w: targetW,
+          h: targetH
+        };
+      }
+    }
+
+    puppetInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          rawImg = img;
+          // 自動取左上角像素作預設背景色
+          const tmp = document.createElement("canvas");
+          tmp.width = 1;
+          tmp.height = 1;
+          const tctx = tmp.getContext("2d");
+          tctx.drawImage(img, 0, 0, 1, 1);
+          const px = tctx.getImageData(0, 0, 1, 1).data;
+          bgColor = { r: px[0], g: px[1], b: px[2] };
+          updateBgSwatch();
+          joints = structuredClone(DEFAULT_JOINTS);
+          applyBackgroundRemoval();
+          statusText.textContent = "已去底並產生關節，可拖曳紅點微調關節！";
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    tolSlider.addEventListener("input", () => {
+      tolVal.textContent = tolSlider.value;
+      applyBackgroundRemoval();
+    });
+
+    pickBgBtn.addEventListener("click", () => {
+      if (!rawImg) return;
+      pickingBg = true;
+      statusText.textContent = "請點擊畫布上的公仔背景色位置...";
+    });
+
+    autoJointBtn.addEventListener("click", () => {
+      joints = structuredClone(DEFAULT_JOINTS);
+      statusText.textContent = "已重設為預設關節位置。";
+    });
+
+    toggleSkeletonBtn.addEventListener("click", () => {
+      showSkeleton = !showSkeleton;
+      toggleSkeletonBtn.textContent = `顯示/隱藏關節：${showSkeleton ? "開" : "關"}`;
+    });
+
+    // 背景切換
+    async function enableCameraBg() {
+      try {
+        if (!camStream) {
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: 960, height: 600 },
+            audio: false
+          });
+          camVideo.srcObject = camStream;
+          await camVideo.play();
+        }
+        bgMode = "cam";
+        statusText.textContent = "已切換為前置鏡頭 Live 背景。";
+      } catch (err) {
+        statusText.textContent = "無法開啟鏡頭：" + err.message;
+      }
+    }
+
+    bgCamBtn.addEventListener("click", enableCameraBg);
+
+    bgImgBtn.addEventListener("click", () => bgInput.click());
+    bgInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          bgImg = img;
+          bgMode = "img";
+          statusText.textContent = "已載入自訂背景圖。";
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    bgNoneBtn.addEventListener("click", () => {
+      bgMode = "none";
+      statusText.textContent = "已切換為透明背景。";
+    });
+
+    // 畫布座標轉換與關節拖曳
+    function getStagePos(evt) {
+      const rect = stage.getBoundingClientRect();
+      const scaleX = stage.width / rect.width;
+      const scaleY = stage.height / rect.height;
+      return {
+        x: (evt.clientX - rect.left) * scaleX,
+        y: (evt.clientY - rect.top) * scaleY
+      };
+    }
+
+    stage.addEventListener("pointerdown", (e) => {
+      const pos = getStagePos(e);
+
+      if (pickingBg && rawImg) {
+        // 對應回 rawImg 像素
+        const nx = (pos.x - puppetBox.x) / puppetBox.w;
+        const ny = (pos.y - puppetBox.y) / puppetBox.h;
+        const px = Math.max(0, Math.min(rawCanvas.width - 1, Math.floor(nx * rawCanvas.width)));
+        const py = Math.max(0, Math.min(rawCanvas.height - 1, Math.floor(ny * rawCanvas.height)));
+        const c = rawCtx.getImageData(px, py, 1, 1).data;
+        bgColor = { r: c[0], g: c[1], b: c[2] };
+        updateBgSwatch();
+        pickingBg = false;
+        applyBackgroundRemoval();
+        statusText.textContent = "已更新背景色並重新去底！";
+        return;
+      }
+
+      if (mode !== "edit" || !rawImg) return;
+
+      for (const [key, pt] of Object.entries(joints)) {
+        const jx = puppetBox.x + pt.x * puppetBox.w;
+        const jy = puppetBox.y + pt.y * puppetBox.h;
+        if (Math.hypot(pos.x - jx, pos.y - jy) <= 14) {
+          draggingJoint = key;
+          stage.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+    });
+
+    stage.addEventListener("pointermove", (e) => {
+      if (!draggingJoint || mode !== "edit") return;
+      const pos = getStagePos(e);
+      joints[draggingJoint].x = Math.max(0, Math.min(1, (pos.x - puppetBox.x) / puppetBox.w));
+      joints[draggingJoint].y = Math.max(0, Math.min(1, (pos.y - puppetBox.y) / puppetBox.h));
+    });
+
+    stage.addEventListener("pointerup", () => {
+      draggingJoint = null;
+    });
+
+    // 初始化 MediaPipe Pose
+    async function initPose() {
+      if (poseLandmarker) return;
+      statusText.textContent = "正在載入 MediaPipe 姿態辨識模型...";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numPoses: 1
+      });
+      statusText.textContent = "姿態辨識就緒！揮動雙手或雙腳試試看";
+    }
+
+    startPlayBtn.addEventListener("click", async () => {
+      if (!rawImg) {
+        statusText.textContent = "請先上傳公仔畫再開始演話劇！";
+        return;
+      }
+      await enableCameraBg();
+      await initPose();
+      mode = "play";
+      badgeEdit.classList.remove("active");
+      badgePlay.classList.add("active");
+      startPlayBtn.style.display = "none";
+      stopPlayBtn.style.display = "inline-block";
+      hintText.textContent = "演話劇中！用家四肢會驅動公仔關節動作。";
+    });
+
+    stopPlayBtn.addEventListener("click", () => {
+      mode = "edit";
+      latestLandmarks = null;
+      badgePlay.classList.remove("active");
+      badgeEdit.classList.add("active");
+      stopPlayBtn.style.display = "none";
+      startPlayBtn.style.display = "inline-block";
+      hintText.textContent = "已回到關節編輯模式，可拖曳紅點微調關節。";
+    });
+
+    // 繪製四肢分段關節公仔
+    // 將公仔依關節角度做局部旋轉與驅動
+    function drawLimbSegment(pStart, pEnd, targetStart, targetEnd, thicknessPx) {
+      const srcDx = pEnd.x - pStart.x;
+      const srcDy = pEnd.y - pStart.y;
+      const srcLen = Math.hypot(srcDx, srcDy) || 1;
+      const srcAngle = Math.atan2(srcDy, srcDx);
+
+      const dstDx = targetEnd.x - targetStart.x;
+      const dstDy = targetEnd.y - targetStart.y;
+      const dstAngle = Math.atan2(dstDy, dstDx);
+
+      ctx.save();
+      ctx.translate(targetStart.x, targetStart.y);
+      ctx.rotate(dstAngle - srcAngle);
+      ctx.translate(-pStart.x, -pStart.y);
+
+      // 以關節連線為中心裁切一段膠囊/矩形區域
+      ctx.beginPath();
+      ctx.lineCap = "round";
+      ctx.lineWidth = thicknessPx;
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
+      ctx.stroke();
+      ctx.clip();
+
+      ctx.drawImage(
+        cutoutCanvas,
+        puppetBox.x,
+        puppetBox.y,
+        puppetBox.w,
+        puppetBox.h
+      );
+      ctx.restore();
+    }
+
+    function renderPoseDrivenPuppet(lm) {
+      const toStage = (idx) => {
+        const pt = lm[idx];
+        const mx = mirrorCamCheckbox.checked ? 1 - pt.x : pt.x;
+        return { x: mx * stage.width, y: pt.y * stage.height };
+      };
+
+      // MediaPipe Pose landmarks:
+      // 11: lShoulder, 12: rShoulder, 13: lElbow, 14: rElbow, 15: lWrist, 16: rWrist
+      // 23: lHip, 24: rHip, 25: lKnee, 26: rKnee, 27: lAnkle, 28: rAnkle
+      const uShoulder = toStage(11);
+      const uRShoulder = toStage(12);
+      const uLElbow = toStage(13);
+      const uRElbow = toStage(14);
+      const uLWrist = toStage(15);
+      const uRWrist = toStage(16);
+      const uLHip = toStage(23);
+      const uRHip = toStage(24);
+      const uLKnee = toStage(25);
+      const uRKnee = toStage(26);
+      const uLAnkle = toStage(27);
+      const uRAnkle = toStage(28);
+
+      const userNeck = {
+        x: (uShoulder.x + uRShoulder.x) / 2,
+        y: (uShoulder.y + uRShoulder.y) / 2
+      };
+      const userHip = {
+        x: (uLHip.x + uRHip.x) / 2,
+        y: (uLHip.y + uRHip.y) / 2
+      };
+
+      // 公仔原始關節在舞台上的基準座標
+      const base = {};
+      for (const [k, v] of Object.entries(joints)) {
+        base[k] = {
+          x: puppetBox.x + v.x * puppetBox.w,
+          y: puppetBox.y + v.y * puppetBox.h
+        };
+      }
+
+      // 縮放比例依用家軀幹高度對齊公仔高度
+      const userTorsoH = Math.max(60, Math.hypot(userHip.x - userNeck.x, userHip.y - userNeck.y));
+      const puppetTorsoH = Math.max(30, Math.hypot(base.hip.x - base.neck.x, base.hip.y - base.neck.y));
+      const scale = Math.max(0.45, Math.min(2.2, (userTorsoH / puppetTorsoH) * 0.95));
+
+      const mapJoint = (userPt, userAnchor, puppetAnchor) => ({
+        x: puppetAnchor.x + (userPt.x - userAnchor.x) * scale,
+        y: puppetAnchor.y + (userPt.y - userAnchor.y) * scale
+      });
+
+      // 1. 先畫軀幹＋頭部主體（跟隨 hip 位移與軀幹傾角）
+      const torsoAngle =
+        Math.atan2(userNeck.y - userHip.y, userNeck.x - userHip.x) -
+        Math.atan2(base.neck.y - base.hip.y, base.neck.x - base.hip.x);
+
+      ctx.save();
+      ctx.translate(base.hip.x, base.hip.y);
+      ctx.scale(scale, scale);
+      ctx.rotate(torsoAngle);
+      ctx.translate(-base.hip.x, -base.hip.y);
+      ctx.drawImage(
+        cutoutCanvas,
+        puppetBox.x,
+        puppetBox.y,
+        puppetBox.w,
+        puppetBox.h
+      );
+      ctx.restore();
+
+      // 2. 依用家四肢驅動各段關節
+      const limbThick = Math.max(36, puppetBox.w * 0.18 * scale);
+
+      const dLShoulder = mapJoint(uShoulder, userNeck, base.neck);
+      const dLElbow = mapJoint(uLElbow, userNeck, base.neck);
+      const dLWrist = mapJoint(uLWrist, userNeck, base.neck);
+
+      const dRShoulder = mapJoint(uRShoulder, userNeck, base.neck);
+      const dRElbow = mapJoint(uRElbow, userNeck, base.neck);
+      const dRWrist = mapJoint(uRWrist, userNeck, base.neck);
+
+      const dLHip = mapJoint(uLHip, userHip, base.hip);
+      const dLKnee = mapJoint(uLKnee, userHip, base.hip);
+      const dLAnkle = mapJoint(uLAnkle, userHip, base.hip);
+
+      const dRHip = mapJoint(uRHip, userHip, base.hip);
+      const dRKnee = mapJoint(uRKnee, userHip, base.hip);
+      const dRAnkle = mapJoint(uRAnkle, userHip, base.hip);
+
+      drawLimbSegment(base.lShoulder, base.lElbow, dLShoulder, dLElbow, limbThick);
+      drawLimbSegment(base.lElbow, base.lWrist, dLElbow, dLWrist, limbThick * 0.88);
+      drawLimbSegment(base.rShoulder, base.rElbow, dRShoulder, dRElbow, limbThick);
+      drawLimbSegment(base.rElbow, base.rWrist, dRElbow, dRWrist, limbThick * 0.88);
+
+      drawLimbSegment(base.lHip, base.lKnee, dLHip, dLKnee, limbThick * 1.05);
+      drawLimbSegment(base.lKnee, base.lAnkle, dLKnee, dLAnkle, limbThick * 0.9);
+      drawLimbSegment(base.rHip, base.rKnee, dRHip, dRKnee, limbThick * 1.05);
+      drawLimbSegment(base.rKnee, base.rAnkle, dRKnee, dRAnkle, limbThick * 0.9);
+    }
+
+    function drawSkeletonOverlay() {
+      if (!showSkeleton || !rawImg) return;
+
+      ctx.save();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 3;
+      for (const [a, b] of BONES) {
+        const pa = joints[a];
+        const pb = joints[b];
+        ctx.beginPath();
+        ctx.moveTo(puppetBox.x + pa.x * puppetBox.w, puppetBox.y + pa.y * puppetBox.h);
+        ctx.lineTo(puppetBox.x + pb.x * puppetBox.w, puppetBox.y + pb.y * puppetBox.h);
+        ctx.stroke();
+      }
+
+      for (const [name, pt] of Object.entries(joints)) {
+        const jx = puppetBox.x + pt.x * puppetBox.w;
+        const jy = puppetBox.y + pt.y * puppetBox.h;
+        ctx.beginPath();
+        ctx.arc(jx, jy, 7, 0, Math.PI * 2);
+        ctx.fillStyle = draggingJoint === name ? "#facc15" : "#ef4444";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function renderLoop() {
+      ctx.clearRect(0, 0, stage.width, stage.height);
+
+      // 繪製背景
+      if (bgMode === "cam" && camVideo.readyState >= 2) {
+        ctx.save();
+        if (mirrorCamCheckbox.checked) {
+          ctx.translate(stage.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(camVideo, 0, 0, stage.width, stage.height);
+        ctx.restore();
+      } else if (bgMode === "img" && bgImg) {
+        ctx.drawImage(bgImg, 0, 0, stage.width, stage.height);
+      }
+
+      // 執行 Pose 偵測
+      if (mode === "play" && poseLandmarker && camVideo.readyState >= 2) {
+        if (camVideo.currentTime !== lastVideoTime) {
+          lastVideoTime = camVideo.currentTime;
+          const res = poseLandmarker.detectForVideo(camVideo, performance.now());
+          latestLandmarks = res.landmarks?.[0] || null;
+        }
+      }
+
+      if (rawImg) {
+        if (mode === "play" && latestLandmarks) {
+          renderPoseDrivenPuppet(latestLandmarks);
+        } else {
+          ctx.drawImage(
+            cutoutCanvas,
+            puppetBox.x,
+            puppetBox.y,
+            puppetBox.w,
+            puppetBox.h
+          );
+          if (mode === "edit") {
+            drawSkeletonOverlay();
+          }
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // 拍照與錄影功能
+    snapBtn.addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = "puppet_theater_snap.png";
+      link.href = stage.toDataURL("image/png");
+      link.click();
+    });
+
+    recBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        recBtn.textContent = "⏺ 錄製短片";
+        return;
+      }
+      const stream = stage.captureStream(30);
+      recordedChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: "video/webm" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "puppet_theater.webm";
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+      mediaRecorder.start();
+      recBtn.textContent = "⏹ 停止並下載";
+      statusText.textContent = "正在錄製小朋友的公仔話劇...";
+    });
+
+    renderLoop();
+  </script>
+</body>
+</html>
