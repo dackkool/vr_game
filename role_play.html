@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>小朋友公仔劇場 - 完整公仔全身連動版</title>
+  <style>
+    :root {
+      --bg: #12151c;
+      --panel: #1c212b;
+      --accent: #4f8cff;
+      --accent-2: #22c55e;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #2e3646;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+    .steps {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .step-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: #273041;
+      color: var(--muted);
+      border: 1px solid transparent;
+    }
+    .step-badge.active {
+      background: rgba(79, 140, 255, 0.2);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 12px;
+      padding: 12px;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 4px;
+    }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    label {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    input[type="file"] {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    input[type="range"] {
+      width: 100%;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button {
+      background: #2a3344;
+      color: var(--text);
+      border: 1px solid #3c485e;
+      padding: 7px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      transition: 0.15s ease;
+    }
+    button:hover { background: #354157; }
+    button.active-btn {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.success {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+      color: #08130c;
+      font-weight: 700;
+      font-size: 0.9rem;
+      padding: 10px 14px;
+    }
+    .stage-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      position: relative;
+      min-height: 440px;
+    }
+    canvas#stage {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 10;
+      border-radius: 10px;
+      background: repeating-conic-gradient(#262c38 0% 25%, #1e232d 0% 50%) 50% / 20px 20px;
+      touch-action: none;
+    }
+    .zoom-bar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+    }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .status {
+      font-size: 0.8rem;
+      color: #93c5fd;
+    }
+    .color-swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid #fff;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    video#camVideo { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎭 小朋友公仔劇場（完整一隻・全身連動版）</h1>
+    <div class="steps">
+      <span id="badge-edit" class="step-badge active">1. 放大調校關節</span>
+      <span id="badge-play" class="step-badge">2. 全身互動演劇</span>
+    </div>
+  </header>
+
+  <main>
+    <aside class="panel">
+      <div class="control-group">
+        <div class="section-title">第一步：上傳公仔畫（單色背景）</div>
+        <input type="file" id="puppetInput" accept="image/*" />
+
+        <div class="row">
+          <span style="font-size:0.82rem;">背景色：</span>
+          <span id="bgSwatch" class="color-swatch" style="background:#ffffff;"></span>
+          <button id="pickBgBtn" type="button">點畫布取背景色</button>
+        </div>
+
+        <label>去底容差：<span id="tolVal">35</span></label>
+        <input type="range" id="tolSlider" min="5" max="140" value="35" />
+
+        <div class="row">
+          <button id="autoJointBtn" type="button">重設關節</button>
+          <button id="toggleSkeletonBtn" type="button">骨架：開</button>
+        </div>
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+
+      <div class="control-group">
+        <div class="section-title">第二步：背景與連動設定</div>
+        <div class="row">
+          <button id="bgCamBtn" type="button">前置鏡頭 Live</button>
+          <button id="bgImgBtn" type="button">上傳背景圖</button>
+          <button id="bgNoneBtn" type="button">透明棋盤</button>
+        </div>
+        <input type="file" id="bgInput" accept="image/*" style="display:none;" />
+        <label><input type="checkbox" id="mirrorCam" checked /> 前置鏡頭鏡像翻轉</label>
+        <label><input type="checkbox" id="followPos" checked /> 公仔跟隨用家全身移動</label>
+        <label>動作幅度：<span id="ampVal">100%</span></label>
+        <input type="range" id="ampSlider" min="40" max="160" value="100" />
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+
+      <div class="control-group">
+        <div class="section-title">第三步：開始演話劇</div>
+        <button id="startPlayBtn" class="success" type="button">▶ 啟動鏡頭全身控制</button>
+        <button id="stopPlayBtn" type="button" style="display:none;">⏸ 回到關節編輯模式</button>
+        <div class="row">
+          <button id="snapBtn" type="button">📸 拍照存檔</button>
+          <button id="recBtn" type="button">⏺ 錄製短片</button>
+        </div>
+        <div id="statusText" class="status">請先上傳公仔畫，站遠一點讓鏡頭看到全身效果最好</div>
+      </div>
+    </aside>
+
+    <section class="stage-wrap">
+      <div id="zoomBar" class="zoom-bar">
+        <span style="font-size:0.8rem;color:#cbd5e1;">調校放大：</span>
+        <button type="button" class="zoom-btn active-btn" data-zoom="1">1x</button>
+        <button type="button" class="zoom-btn" data-zoom="1.8">1.8x</button>
+        <button type="button" class="zoom-btn" data-zoom="2.6">2.6x</button>
+        <button type="button" id="panModeBtn">✋ 拖曳移動畫布：關</button>
+        <button type="button" id="resetViewBtn">置中</button>
+      </div>
+
+      <canvas id="stage" width="960" height="600"></canvas>
+
+      <div id="hintText" class="hint">
+        建議退後約 2～2.5 公尺讓鏡頭拍到你全身，公仔會整隻跟著你走動、歪頭、揮手和踢腳！
+      </div>
+    </section>
+  </main>
+
+  <video id="camVideo" playsinline autoplay muted></video>
+
+  <script type="module">
+    import {
+      PoseLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const stage = document.getElementById("stage");
+    const ctx = stage.getContext("2d");
+    const camVideo = document.getElementById("camVideo");
+
+    const puppetInput = document.getElementById("puppetInput");
+    const bgInput = document.getElementById("bgInput");
+    const tolSlider = document.getElementById("tolSlider");
+    const tolVal = document.getElementById("tolVal");
+    const ampSlider = document.getElementById("ampSlider");
+    const ampVal = document.getElementById("ampVal");
+    const bgSwatch = document.getElementById("bgSwatch");
+    const pickBgBtn = document.getElementById("pickBgBtn");
+    const autoJointBtn = document.getElementById("autoJointBtn");
+    const toggleSkeletonBtn = document.getElementById("toggleSkeletonBtn");
+    const bgCamBtn = document.getElementById("bgCamBtn");
+    const bgImgBtn = document.getElementById("bgImgBtn");
+    const bgNoneBtn = document.getElementById("bgNoneBtn");
+    const mirrorCamCheckbox = document.getElementById("mirrorCam");
+    const followPosCheckbox = document.getElementById("followPos");
+    const startPlayBtn = document.getElementById("startPlayBtn");
+    const stopPlayBtn = document.getElementById("stopPlayBtn");
+    const snapBtn = document.getElementById("snapBtn");
+    const recBtn = document.getElementById("recBtn");
+    const statusText = document.getElementById("statusText");
+    const hintText = document.getElementById("hintText");
+    const badgeEdit = document.getElementById("badge-edit");
+    const badgePlay = document.getElementById("badge-play");
+    const zoomBar = document.getElementById("zoomBar");
+    const panModeBtn = document.getElementById("panModeBtn");
+    const resetViewBtn = document.getElementById("resetViewBtn");
+
+    const rawCanvas = document.createElement("canvas");
+    const rawCtx = rawCanvas.getContext("2d");
+    const cutoutCanvas = document.createElement("canvas");
+    const cutoutCtx = cutoutCanvas.getContext("2d");
+
+    let rawImg = null;
+    let bgColor = { r: 255, g: 255, b: 255 };
+    let pickingBg = false;
+    let showSkeleton = true;
+    let mode = "edit";
+    let bgMode = "none";
+    let bgImg = null;
+    let camStream = null;
+
+    let editZoom = 1.0;
+    let editPan = { x: 0, y: 0 };
+    let isPanMode = false;
+    let isPanning = false;
+    let panStart = { x: 0, y: 0 };
+    let activePointerPos = null;
+
+    let puppetBox = { x: 320, y: 60, w: 320, h: 480 };
+
+    const JOINT_LABELS = {
+      head: "頭頂",
+      neck: "頸部",
+      lShoulder: "左肩",
+      lElbow: "左手肘",
+      lWrist: "左手掌",
+      rShoulder: "右肩",
+      rElbow: "右手肘",
+      rWrist: "右手掌",
+      hip: "肚臍/腰",
+      lHip: "左髖",
+      lKnee: "左膝",
+      lAnkle: "左腳踝",
+      rHip: "右髖",
+      rKnee: "右膝",
+      rAnkle: "右腳踝"
+    };
+
+    const DEFAULT_JOINTS = {
+      head:      { x: 0.50, y: 0.14 },
+      neck:      { x: 0.50, y: 0.34 },
+      lShoulder: { x: 0.31, y: 0.38 },
+      lElbow:    { x: 0.21, y: 0.51 },
+      lWrist:    { x: 0.13, y: 0.63 },
+      rShoulder: { x: 0.69, y: 0.38 },
+      rElbow:    { x: 0.79, y: 0.51 },
+      rWrist:    { x: 0.87, y: 0.63 },
+      hip:       { x: 0.50, y: 0.64 },
+      lHip:      { x: 0.39, y: 0.68 },
+      lKnee:     { x: 0.38, y: 0.82 },
+      lAnkle:    { x: 0.37, y: 0.94 },
+      rHip:      { x: 0.61, y: 0.68 },
+      rKnee:     { x: 0.62, y: 0.82 },
+      rAnkle:    { x: 0.63, y: 0.94 }
+    };
+
+    const BONES = [
+      ["head", "neck"],
+      ["neck", "hip"],
+      ["neck", "lShoulder"],
+      ["lShoulder", "lElbow"],
+      ["lElbow", "lWrist"],
+      ["neck", "rShoulder"],
+      ["rShoulder", "rElbow"],
+      ["rElbow", "rWrist"],
+      ["hip", "lHip"],
+      ["lHip", "lKnee"],
+      ["lKnee", "lAnkle"],
+      ["hip", "rHip"],
+      ["rHip", "rKnee"],
+      ["rKnee", "rAnkle"]
+    ];
+
+    let joints = structuredClone(DEFAULT_JOINTS);
+    let draggingJoint = null;
+
+    let poseLandmarker = null;
+    let lastVideoTime = -1;
+    let latestLandmarks = null;
+    let smoothLandmarks = null;
+
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    ampSlider.addEventListener("input", () => {
+      ampVal.textContent = `${ampSlider.value}%`;
+    });
+
+    document.querySelectorAll(".zoom-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".zoom-btn").forEach((b) => b.classList.remove("active-btn"));
+        btn.classList.add("active-btn");
+        editZoom = Number(btn.dataset.zoom);
+        if (editZoom === 1) editPan = { x: 0, y: 0 };
+      });
+    });
+
+    panModeBtn.addEventListener("click", () => {
+      isPanMode = !isPanMode;
+      panModeBtn.textContent = `✋ 拖曳移動畫布：${isPanMode ? "開" : "關"}`;
+      panModeBtn.classList.toggle("active-btn", isPanMode);
+    });
+
+    resetViewBtn.addEventListener("click", () => {
+      editZoom = 1;
+      editPan = { x: 0, y: 0 };
+      document.querySelectorAll(".zoom-btn").forEach((b) => {
+        b.classList.toggle("active-btn", Number(b.dataset.zoom) === 1);
+      });
+    });
+
+    function updateBgSwatch() {
+      bgSwatch.style.background = `rgb(${bgColor.r}, ${bgColor.g}, ${bgColor.b})`;
+    }
+
+    function applyBackgroundRemoval() {
+      if (!rawImg) return;
+      const w = rawImg.naturalWidth;
+      const h = rawImg.naturalHeight;
+      rawCanvas.width = cutoutCanvas.width = w;
+      rawCanvas.height = cutoutCanvas.height = h;
+
+      rawCtx.clearRect(0, 0, w, h);
+      rawCtx.drawImage(rawImg, 0, 0);
+
+      const imgData = rawCtx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      const tol = Number(tolSlider.value);
+      const tolSq = tol * tol * 3;
+
+      const visited = new Uint8Array(w * h);
+      const queue = [];
+
+      const matchesBg = (idx) => {
+        const dr = data[idx] - bgColor.r;
+        const dg = data[idx + 1] - bgColor.g;
+        const db = data[idx + 2] - bgColor.b;
+        return (dr * dr + dg * dg + db * db) <= tolSq;
+      };
+
+      for (let x = 0; x < w; x++) queue.push(x, 0, x, h - 1);
+      for (let y = 0; y < h; y++) queue.push(0, y, w - 1, y);
+
+      let head = 0;
+      while (head < queue.length) {
+        const x = queue[head++];
+        const y = queue[head++];
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        const p = y * w + x;
+        if (visited[p]) continue;
+        visited[p] = 1;
+
+        const idx = p * 4;
+        if (matchesBg(idx)) {
+          data[idx + 3] = 0;
+          queue.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+        }
+      }
+
+      cutoutCtx.putImageData(imgData, 0, 0);
+
+      let minX = w, minY = h, maxX = 0, maxY = 0, hasPixel = false;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (data[(y * w + x) * 4 + 3] > 20) {
+            hasPixel = true;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (hasPixel && maxX > minX && maxY > minY) {
+        const bw = maxX - minX + 1;
+        const bh = maxY - minY + 1;
+        const trimmed = document.createElement("canvas");
+        trimmed.width = bw;
+        trimmed.height = bh;
+        trimmed.getContext("2d").drawImage(cutoutCanvas, minX, minY, bw, bh, 0, 0, bw, bh);
+
+        cutoutCanvas.width = bw;
+        cutoutCanvas.height = bh;
+        cutoutCtx.drawImage(trimmed, 0, 0);
+
+        const targetH = stage.height * 0.80;
+        const scale = targetH / bh;
+        const targetW = Math.min(stage.width * 0.72, bw * scale);
+        puppetBox = {
+          x: (stage.width - targetW) / 2,
+          y: (stage.height - targetH) / 2,
+          w: targetW,
+          h: targetH
+        };
+      }
+    }
+
+    puppetInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          rawImg = img;
+          const tmp = document.createElement("canvas");
+          tmp.width = 1;
+          tmp.height = 1;
+          const tctx = tmp.getContext("2d");
+          tctx.drawImage(img, 0, 0, 1, 1);
+          const px = tctx.getImageData(0, 0, 1, 1).data;
+          bgColor = { r: px[0], g: px[1], b: px[2] };
+          updateBgSwatch();
+          joints = structuredClone(DEFAULT_JOINTS);
+          applyBackgroundRemoval();
+          statusText.textContent = "已去底！可用 1.8x / 2.6x 放大調準關節";
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    tolSlider.addEventListener("input", () => {
+      tolVal.textContent = tolSlider.value;
+      applyBackgroundRemoval();
+    });
+
+    pickBgBtn.addEventListener("click", () => {
+      if (!rawImg) return;
+      pickingBg = true;
+      statusText.textContent = "請點擊畫布上的公仔背景色位置...";
+    });
+
+    autoJointBtn.addEventListener("click", () => {
+      joints = structuredClone(DEFAULT_JOINTS);
+      statusText.textContent = "已重設關節位置。";
+    });
+
+    toggleSkeletonBtn.addEventListener("click", () => {
+      showSkeleton = !showSkeleton;
+      toggleSkeletonBtn.textContent = `骨架：${showSkeleton ? "開" : "關"}`;
+    });
+
+    async function enableCameraBg() {
+      try {
+        if (!camStream) {
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: 960, height: 600 },
+            audio: false
+          });
+          camVideo.srcObject = camStream;
+          await camVideo.play();
+        }
+        bgMode = "cam";
+        statusText.textContent = "已開啟前置鏡頭 Live 背景。";
+      } catch (err) {
+        statusText.textContent = "無法開啟鏡頭：" + err.message;
+      }
+    }
+
+    bgCamBtn.addEventListener("click", enableCameraBg);
+    bgImgBtn.addEventListener("click", () => bgInput.click());
+    bgInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          bgImg = img;
+          bgMode = "img";
+          statusText.textContent = "已載入自訂背景圖。";
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    bgNoneBtn.addEventListener("click", () => {
+      bgMode = "none";
+      statusText.textContent = "已切換為透明背景。";
+    });
+
+    function screenToWorld(evt) {
+      const rect = stage.getBoundingClientRect();
+      const sx = (evt.clientX - rect.left) * (stage.width / rect.width);
+      const sy = (evt.clientY - rect.top) * (stage.height / rect.height);
+      if (mode !== "edit") return { x: sx, y: sy, sx, sy };
+
+      const cx = stage.width / 2;
+      const cy = stage.height / 2;
+      const wx = (sx - cx - editPan.x) / editZoom + cx;
+      const wy = (sy - cy - editPan.y) / editZoom + cy;
+      return { x: wx, y: wy, sx, sy };
+    }
+
+    stage.addEventListener("pointerdown", (e) => {
+      const pos = screenToWorld(e);
+
+      if (pickingBg && rawImg) {
+        const nx = (pos.x - puppetBox.x) / puppetBox.w;
+        const ny = (pos.y - puppetBox.y) / puppetBox.h;
+        const px = Math.max(0, Math.min(rawCanvas.width - 1, Math.floor(nx * rawCanvas.width)));
+        const py = Math.max(0, Math.min(rawCanvas.height - 1, Math.floor(ny * rawCanvas.height)));
+        const c = rawCtx.getImageData(px, py, 1, 1).data;
+        bgColor = { r: c[0], g: c[1], b: c[2] };
+        updateBgSwatch();
+        pickingBg = false;
+        applyBackgroundRemoval();
+        statusText.textContent = "已更新背景色並重新去底！";
+        return;
+      }
+
+      if (mode !== "edit" || !rawImg) return;
+
+      if (isPanMode) {
+        isPanning = true;
+        panStart = { x: pos.sx - editPan.x, y: pos.sy - editPan.y };
+        stage.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      const hitRadius = 26 / editZoom;
+      let closestKey = null;
+      let minDist = hitRadius;
+
+      for (const [key, pt] of Object.entries(joints)) {
+        const jx = puppetBox.x + pt.x * puppetBox.w;
+        const jy = puppetBox.y + pt.y * puppetBox.h;
+        const d = Math.hypot(pos.x - jx, pos.y - jy);
+        if (d < minDist) {
+          minDist = d;
+          closestKey = key;
+        }
+      }
+
+      if (closestKey) {
+        draggingJoint = closestKey;
+        activePointerPos = pos;
+        stage.setPointerCapture(e.pointerId);
+        statusText.textContent = `正在調整：【${JOINT_LABELS[closestKey]}】`;
+      }
+    });
+
+    stage.addEventListener("pointermove", (e) => {
+      const pos = screenToWorld(e);
+      if (isPanning && mode === "edit") {
+        editPan.x = pos.sx - panStart.x;
+        editPan.y = pos.sy - panStart.y;
+        return;
+      }
+      if (!draggingJoint || mode !== "edit") return;
+      activePointerPos = pos;
+      joints[draggingJoint].x = Math.max(0, Math.min(1, (pos.x - puppetBox.x) / puppetBox.w));
+      joints[draggingJoint].y = Math.max(0, Math.min(1, (pos.y - puppetBox.y) / puppetBox.h));
+    });
+
+    stage.addEventListener("pointerup", () => {
+      draggingJoint = null;
+      isPanning = false;
+      activePointerPos = null;
+    });
+
+    async function initPose() {
+      if (poseLandmarker) return;
+      statusText.textContent = "正在載入 MediaPipe 全身姿態模型...";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numPoses: 1
+      });
+      statusText.textContent = "全身姿態辨識就緒！站遠看到全身後開始演戲吧";
+    }
+
+    startPlayBtn.addEventListener("click", async () => {
+      if (!rawImg) {
+        statusText.textContent = "請先上傳公仔畫！";
+        return;
+      }
+      await enableCameraBg();
+      await initPose();
+      mode = "play";
+      zoomBar.style.display = "none";
+      badgeEdit.classList.remove("active");
+      badgePlay.classList.add("active");
+      startPlayBtn.style.display = "none";
+      stopPlayBtn.style.display = "inline-block";
+      hintText.textContent = "演話劇中！公仔會整隻跟著你移動、歪頭、揮手和踢腳。";
+    });
+
+    stopPlayBtn.addEventListener("click", () => {
+      mode = "edit";
+      latestLandmarks = null;
+      smoothLandmarks = null;
+      zoomBar.style.display = "flex";
+      badgePlay.classList.remove("active");
+      badgeEdit.classList.add("active");
+      stopPlayBtn.style.display = "none";
+      startPlayBtn.style.display = "inline-block";
+      hintText.textContent = "已回到關節編輯模式，可用 1.8x / 2.6x 放大微調。";
+    });
+
+    function getSmoothedLandmarks(rawLm) {
+      if (!smoothLandmarks) {
+        smoothLandmarks = rawLm.map((p) => ({ ...p }));
+        return smoothLandmarks;
+      }
+      const alpha = 0.4;
+      for (let i = 0; i < rawLm.length; i++) {
+        smoothLandmarks[i].x += (rawLm[i].x - smoothLandmarks[i].x) * alpha;
+        smoothLandmarks[i].y += (rawLm[i].y - smoothLandmarks[i].y) * alpha;
+      }
+      return smoothLandmarks;
+    }
+
+    // 畫出以 pivot 為圓心旋轉的肢端圓形區域（保持整隻公仔連貫不碎裂）
+    function drawLimbPivot(pivotLocal, tipLocal, pivotWorld, tipWorld, radiusLocal, bodyScale, amp) {
+      const baseDx = tipLocal.x - pivotLocal.x;
+      const baseDy = tipLocal.y - pivotLocal.y;
+      const baseAngle = Math.atan2(baseDy, baseDx);
+
+      const curDx = tipWorld.x - pivotWorld.x;
+      const curDy = tipWorld.y - pivotWorld.y;
+      const curAngle = Math.atan2(curDy, curDx);
+
+      // 計算相對身體傾斜的局部擺動角
+      const deltaAngle = (curAngle - baseAngle) * amp;
+
+      ctx.save();
+      ctx.translate(pivotWorld.x, pivotWorld.y);
+      ctx.rotate(deltaAngle);
+      ctx.scale(bodyScale, bodyScale);
+
+      // 以關節點為中心裁切圓形區塊，讓肢端自然彎曲而不撕裂
+      ctx.beginPath();
+      ctx.arc(0, 0, radiusLocal, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.drawImage(cutoutCanvas, -pivotLocal.x, -pivotLocal.y, puppetBox.w, puppetBox.h);
+      ctx.restore();
+    }
+
+    // 核心：公仔永遠是一整隻不散開，全身（位置移動、縮放、歪頭、身體傾斜、四肢）隨用家連動
+    function renderWholeBodyPuppet(rawLm) {
+      const lm = getSmoothedLandmarks(rawLm);
+      const amp = Number(ampSlider.value) / 100;
+
+      const toStage = (idx) => {
+        const pt = lm[idx];
+        const mx = mirrorCamCheckbox.checked ? 1 - pt.x : pt.x;
+        return { x: mx * stage.width, y: pt.y * stage.height };
+      };
+
+      const uNose = toStage(0);
+      const uLShoulder = toStage(11);
+      const uRShoulder = toStage(12);
+      const uLElbow = toStage(13);
+      const uRElbow = toStage(14);
+      const uLWrist = toStage(15);
+      const uRWrist = toStage(16);
+      const uLHip = toStage(23);
+      const uRHip = toStage(24);
+      const uLKnee = toStage(25);
+      const uRKnee = toStage(26);
+      const uLAnkle = toStage(27);
+      const uRAnkle = toStage(28);
+
+      const userNeck = {
+        x: (uLShoulder.x + uRShoulder.x) / 2,
+        y: (uLShoulder.y + uRShoulder.y) / 2
+      };
+      const userHip = {
+        x: (uLHip.x + uRHip.x) / 2,
+        y: (uLHip.y + uRHip.y) / 2
+      };
+
+      // 公仔關節在 puppetBox 內的局部座標
+      const L = {};
+      for (const [k, v] of Object.entries(joints)) {
+        L[k] = { x: v.x * puppetBox.w, y: v.y * puppetBox.h };
+      }
+
+      // 整體縮放：離鏡頭遠（人變小）公仔自然縮小，走近公仔變大
+      const userTorsoLen = Math.max(45, Math.hypot(userNeck.x - userHip.x, userNeck.y - userHip.y));
+      const puppetTorsoLen = Math.max(30, Math.hypot(L.neck.x - L.hip.x, L.neck.y - L.hip.y));
+      const bodyScale = Math.max(0.35, Math.min(2.0, (userTorsoLen / puppetTorsoLen) * 0.92));
+
+      // 整隻公仔的重心位置（腰部）跟隨用家在畫面中移動
+      const bodyCenter = followPosCheckbox.checked
+        ? { x: userHip.x, y: userHip.y }
+        : { x: stage.width / 2, y: stage.height * 0.56 };
+
+      // 軀幹整體傾斜角（用家左右傾身、彎腰）
+      const userTorsoAngle = Math.atan2(userNeck.y - userHip.y, userNeck.x - userHip.x);
+      const puppetTorsoAngle = Math.atan2(L.neck.y - L.hip.y, L.neck.x - L.hip.x);
+      const bodyTilt = (userTorsoAngle - puppetTorsoAngle) * amp;
+
+      // 1. 先畫整隻完整的公仔主體（以腰部為支點跟隨位置、縮放與身體傾斜）
+      ctx.save();
+      ctx.translate(bodyCenter.x, bodyCenter.y);
+      ctx.rotate(bodyTilt);
+      ctx.scale(bodyScale, bodyScale);
+      ctx.drawImage(cutoutCanvas, -L.hip.x, -L.hip.y, puppetBox.w, puppetBox.h);
+      ctx.restore();
+
+      // 輔助函式：把局部關節點轉成目前完整公仔主體上的世界座標
+      const localToBodyWorld = (pt) => {
+        const dx = (pt.x - L.hip.x) * bodyScale;
+        const dy = (pt.y - L.hip.y) * bodyScale;
+        const cos = Math.cos(bodyTilt);
+        const sin = Math.sin(bodyTilt);
+        return {
+          x: bodyCenter.x + dx * cos - dy * sin,
+          y: bodyCenter.y + dx * sin + dy * cos
+        };
+      };
+
+      // 2. 頭部歪頭互動（以頸部為中心局部旋轉頭部區域）
+      const neckWorld = localToBodyWorld(L.neck);
+      const userHeadAngle = Math.atan2(uNose.y - userNeck.y, uNose.x - userNeck.x);
+      const puppetHeadAngle = Math.atan2(L.head.y - L.neck.y, L.head.x - L.neck.x);
+      const headTilt = ((userHeadAngle - puppetHeadAngle) - (userTorsoAngle - puppetTorsoAngle)) * amp;
+
+      ctx.save();
+      ctx.translate(neckWorld.x, neckWorld.y);
+      ctx.rotate(bodyTilt + headTilt);
+      ctx.scale(bodyScale, bodyScale);
+      const headRadius = Math.max(45, puppetBox.h * 0.24);
+      ctx.beginPath();
+      ctx.arc(0, -puppetBox.h * 0.14, headRadius, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(cutoutCanvas, -L.neck.x, -L.neck.y, puppetBox.w, puppetBox.h);
+      ctx.restore();
+
+      // 3. 四肢關節彎曲（以手肘/膝蓋為圓心旋轉前臂/小腿，保持整隻公仔一體不散開）
+      const armRadius = Math.max(28, puppetBox.w * 0.16);
+      const legRadius = Math.max(32, puppetBox.w * 0.18);
+
+      // 左手肘 -> 左手腕
+      drawLimbPivot(
+        L.lElbow, L.lWrist,
+        localToBodyWorld(L.lElbow),
+        {
+          x: localToBodyWorld(L.lElbow).x + (uLWrist.x - uLElbow.x) * bodyScale,
+          y: localToBodyWorld(L.lElbow).y + (uLWrist.y - uLElbow.y) * bodyScale
+        },
+        armRadius, bodyScale, amp
+      );
+
+      // 右手肘 -> 右手腕
+      drawLimbPivot(
+        L.rElbow, L.rWrist,
+        localToBodyWorld(L.rElbow),
+        {
+          x: localToBodyWorld(L.rElbow).x + (uRWrist.x - uRElbow.x) * bodyScale,
+          y: localToBodyWorld(L.rElbow).y + (uRWrist.y - uRElbow.y) * bodyScale
+        },
+        armRadius, bodyScale, amp
+      );
+
+      // 左膝 -> 左腳踝
+      drawLimbPivot(
+        L.lKnee, L.lAnkle,
+        localToBodyWorld(L.lKnee),
+        {
+          x: localToBodyWorld(L.lKnee).x + (uLAnkle.x - uLKnee.x) * bodyScale,
+          y: localToBodyWorld(L.lKnee).y + (uLAnkle.y - uLKnee.y) * bodyScale
+        },
+        legRadius, bodyScale, amp
+      );
+
+      // 右膝 -> 右腳踝
+      drawLimbPivot(
+        L.rKnee, L.rAnkle,
+        localToBodyWorld(L.rKnee),
+        {
+          x: localToBodyWorld(L.rKnee).x + (uRAnkle.x - uRKnee.x) * bodyScale,
+          y: localToBodyWorld(L.rKnee).y + (uRAnkle.y - uRKnee.y) * bodyScale
+        },
+        legRadius, bodyScale, amp
+      );
+    }
+
+    function drawSkeletonOverlay() {
+      if (!showSkeleton || !rawImg) return;
+
+      ctx.save();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.5 / editZoom;
+      for (const [a, b] of BONES) {
+        const pa = joints[a];
+        const pb = joints[b];
+        ctx.beginPath();
+        ctx.moveTo(puppetBox.x + pa.x * puppetBox.w, puppetBox.y + pa.y * puppetBox.h);
+        ctx.lineTo(puppetBox.x + pb.x * puppetBox.w, puppetBox.y + pb.y * puppetBox.h);
+        ctx.stroke();
+      }
+
+      const r = 6.5 / editZoom;
+      for (const [name, pt] of Object.entries(joints)) {
+        const jx = puppetBox.x + pt.x * puppetBox.w;
+        const jy = puppetBox.y + pt.y * puppetBox.h;
+        ctx.beginPath();
+        ctx.arc(jx, jy, r, 0, Math.PI * 2);
+        ctx.fillStyle = draggingJoint === name ? "#facc15" : "#ef4444";
+        ctx.fill();
+        ctx.lineWidth = 1.8 / editZoom;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawLoupe() {
+      if (mode !== "edit" || !draggingJoint || !activePointerPos || !rawImg) return;
+
+      const loupeSize = 150;
+      const pad = 16;
+      const zoomFactor = 3.2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pad + loupeSize / 2, pad + loupeSize / 2, loupeSize / 2, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(pad, pad, loupeSize, loupeSize);
+
+      ctx.translate(pad + loupeSize / 2, pad + loupeSize / 2);
+      ctx.scale(zoomFactor, zoomFactor);
+      ctx.translate(-activePointerPos.x, -activePointerPos.y);
+
+      ctx.drawImage(cutoutCanvas, puppetBox.x, puppetBox.y, puppetBox.w, puppetBox.h);
+      drawSkeletonOverlay();
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pad + loupeSize / 2, pad + loupeSize / 2, loupeSize / 2, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#facc15";
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.fillRect(pad + 15, pad + loupeSize - 26, loupeSize - 30, 22);
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(JOINT_LABELS[draggingJoint], pad + loupeSize / 2, pad + loupeSize - 11);
+      ctx.restore();
+    }
+
+    function renderLoop() {
+      ctx.clearRect(0, 0, stage.width, stage.height);
+
+      if (bgMode === "cam" && camVideo.readyState >= 2) {
+        ctx.save();
+        if (mirrorCamCheckbox.checked) {
+          ctx.translate(stage.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(camVideo, 0, 0, stage.width, stage.height);
+        ctx.restore();
+      } else if (bgMode === "img" && bgImg) {
+        ctx.drawImage(bgImg, 0, 0, stage.width, stage.height);
+      }
+
+      if (mode === "play" && poseLandmarker && camVideo.readyState >= 2) {
+        if (camVideo.currentTime !== lastVideoTime) {
+          lastVideoTime = camVideo.currentTime;
+          const res = poseLandmarker.detectForVideo(camVideo, performance.now());
+          latestLandmarks = res.landmarks?.[0] || null;
+        }
+      }
+
+      if (rawImg) {
+        if (mode === "play") {
+          if (latestLandmarks) {
+            renderWholeBodyPuppet(latestLandmarks);
+          } else {
+            ctx.drawImage(cutoutCanvas, puppetBox.x, puppetBox.y, puppetBox.w, puppetBox.h);
+          }
+        } else {
+          ctx.save();
+          const cx = stage.width / 2;
+          const cy = stage.height / 2;
+          ctx.translate(cx + editPan.x, cy + editPan.y);
+          ctx.scale(editZoom, editZoom);
+          ctx.translate(-cx, -cy);
+
+          ctx.drawImage(cutoutCanvas, puppetBox.x, puppetBox.y, puppetBox.w, puppetBox.h);
+          drawSkeletonOverlay();
+          ctx.restore();
+
+          drawLoupe();
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    snapBtn.addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = "puppet_theater_snap.png";
+      link.href = stage.toDataURL("image/png");
+      link.click();
+    });
+
+    recBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        recBtn.textContent = "⏺ 錄製短片";
+        return;
+      }
+      const stream = stage.captureStream(30);
+      recordedChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: "video/webm" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "puppet_theater.webm";
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+      mediaRecorder.start();
+      recBtn.textContent = "⏹ 停止並下載";
+      statusText.textContent = "正在錄製小朋友的公仔話劇...";
+    });
+
+    renderLoop();
+  </script>
+</body>
+</html>
