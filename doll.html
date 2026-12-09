@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaPipe 動作追蹤 - 企直修復版</title>
+  <script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+  } }
+  </script>
+  <style>
+    * { box-sizing: border-box; } html, body { height: 100%; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Microsoft JhengHei", sans-serif; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+    header { background: #1e293b; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; z-index: 10; flex-shrink: 0; }
+    .title { font-size: 15px; font-weight: 700; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button, label.btn { background: #0284c7; color: #fff; border: none; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    button:hover, label.btn:hover { background: #0369a1; }
+    button.secondary, label.btn.secondary { background: #475569; }
+    button.secondary:hover, label.btn.secondary:hover { background: #334155; }
+    button.active { background: #16a34a; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .main { flex: 1; display: flex; flex-direction: row; min-height: 0; overflow: hidden; }
+    .cam-panel { width: 340px; min-width: 280px; flex-shrink: 0; position: relative; background: #020617; border-right: 1px solid #334155; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    #webcam, #pose-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #pose-canvas { pointer-events: none; }
+    .cam-status { position: absolute; bottom: 8px; left: 8px; right: 8px; background: rgba(15, 23, 42, 0.88); padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.4; z-index: 2; }
+    .scene-panel { flex: 1; position: relative; background: #cbd5e1; min-width: 0; min-height: 0; overflow: hidden; }
+    #three-container { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #three-container canvas { display: block; width: 100% !important; height: 100% !important; }
+    .view-tip { position: absolute; top: 10px; left: 10px; background: rgba(15, 23, 42, 0.78); color: #f8fafc; padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5; pointer-events: none; z-index: 2; }
+    .bone-info { position: absolute; bottom: 10px; left: 10px; right: 10px; background: rgba(15, 23, 42, 0.85); color: #fde047; padding: 8px 12px; border-radius: 10px; font-size: 12px; z-index: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 600px) { .main { flex-direction: column; } .cam-panel { width: 100%; height: 260px; min-width: 0; border-right: none; border-bottom: 1px solid #334155; } .scene-panel { flex: 1; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">🧍 3D 動作追蹤控制（企直修復版）</div>
+    <div class="controls">
+      <button id="btn-toggle-cam">🎥 開啟鏡頭</button>
+      <button id="btn-calibrate" class="secondary">🎯 校準站直</button>
+      <button id="btn-sim-pose" class="secondary">🏃 模擬動作測試</button>
+      <label class="btn secondary" for="fbx-input">📦 上傳 FBX</label>
+      <input type="file" id="fbx-input" accept=".fbx" />
+      <label class="btn secondary" for="bg-input">🖼️ 上傳背景</label>
+      <input type="file" id="bg-input" accept="image/*" />
+      <button id="btn-clear-bg" class="secondary">🧹 清除背景</button>
+      <button id="btn-reset-view" class="secondary">🔄 重設視角</button>
+      <button id="btn-reset-pose" class="secondary">🧘 還原站姿</button>
+    </div>
+  </header>
+  <div class="main">
+    <div class="cam-panel">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="pose-canvas"></canvas>
+      <div class="cam-status" id="cam-status">狀態：尚未開啟鏡頭。按「開啟鏡頭」或先按「模擬動作測試」。</div>
+    </div>
+    <div class="scene-panel">
+      <div id="three-container"></div>
+      <div class="view-tip">🖱️ <b>轉視角</b>：拖曳旋轉 ｜ 雙指／滾輪縮放<br>✅ 用法：企直 → 撳「🎯 校準站直」→ 再舉手 / 踏腳</div>
+      <div class="bone-info" id="bone-info">目前使用：內建簡易 3D 測試公仔</div>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("pose-canvas");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("cam-status");
+    const camBtn = document.getElementById("btn-toggle-cam");
+    window.__cam = { stream: null, running: false, video, canvas, ctx };
+    function setStatus(t){ statusEl.innerText = "狀態：" + t; }
+    async function startCamera() {
+      if (!window.isSecureContext) { setStatus("開唔到鏡頭：唔係 HTTPS / localhost。"); alert("要用 HTTPS 或 localhost 先開到鏡頭！"); return; }
+      if (!navigator.mediaDevices?.getUserMedia) { setStatus("開唔到鏡頭：瀏覽器唔支援。"); return; }
+      try {
+        setStatus("正在請求鏡頭權限，請撳「允許」..."); camBtn.disabled = true;
+        if (window.__cam.stream) window.__cam.stream.getTracks().forEach(t => t.stop());
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        window.__cam.stream = stream; window.__cam.running = true;
+        video.srcObject = stream; await video.play();
+        camBtn.disabled = false; camBtn.innerText = "⏹️ 關閉鏡頭";
+        setStatus("鏡頭畫面已開啟，載入本地骨架模型中...");
+        window.dispatchEvent(new CustomEvent("camera-started"));
+      } catch (err) {
+        camBtn.disabled = false; window.__cam.running = false; console.error(err);
+        setStatus("開唔到鏡頭（" + err.name + "）：" + err.message);
+      }
+    }
+    function stopCamera() { window.__cam.running = false; camBtn.innerText = "🎥 開啟鏡頭"; if (window.__cam.stream) { window.__cam.stream.getTracks().forEach(t => t.stop()); window.__cam.stream = null; } video.srcObject = null; ctx.clearRect(0, 0, canvas.width, canvas.height); setStatus("鏡頭已關閉"); }
+    camBtn.addEventListener("click", () => { if (window.__cam.running) stopCamera(); else startCamera(); });
+    if (!window.isSecureContext) setStatus("注意：而家用 " + location.protocol + " 開，瀏覽器會 block 鏡頭。請經 localhost 或 https 開。");
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+    import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const container = document.getElementById("three-container");
+    const scene = new THREE.Scene();
+    const defaultBgColor = new THREE.Color("#cbd5e1");
+    scene.background = defaultBgColor.clone();
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+    const defaultCamPos = new THREE.Vector3(0, 1.35, 3.8);
+    const defaultTarget = new THREE.Vector3(0, 0.95, 0);
+    camera.position.copy(defaultCamPos);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    container.appendChild(renderer.domElement);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(defaultTarget); controls.enableDamping = true; controls.update();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.3); dirLight.position.set(3, 5, 4); scene.add(dirLight);
+    scene.add(new THREE.GridHelper(6, 12, 0x475569, 0x94a3b8));
+    function fixRendererSize(){ const w = container.clientWidth, h = container.clientHeight; if(w>10&&h>10){ camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h,false); } }
+    fixRendererSize(); setTimeout(fixRendererSize,300); setTimeout(fixRendererSize,800);
+    window.addEventListener("resize", fixRendererSize);
+    new ResizeObserver(fixRendererSize).observe(container);
+
+    const textureLoader = new THREE.TextureLoader(); let currentBgTexture = null;
+    document.getElementById("bg-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0]; if(!file) return; const url = URL.createObjectURL(file);
+      textureLoader.load(url, (tex) => { URL.revokeObjectURL(url); if(currentBgTexture) currentBgTexture.dispose(); tex.colorSpace = THREE.SRGBColorSpace; currentBgTexture = tex; scene.background = tex; });
+      e.target.value = "";
+    });
+    document.getElementById("btn-clear-bg").addEventListener("click", () => { if(currentBgTexture){ currentBgTexture.dispose(); currentBgTexture=null; } scene.background = defaultBgColor.clone(); });
+
+    function createSimpleDoll(){
+      const group = new THREE.Group();
+      const matTorso = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
+      const matLimb = new THREE.MeshStandardMaterial({ color: 0xf59e0b });
+      const matJoint = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+      const matHead = new THREE.MeshStandardMaterial({ color: 0xfde68a });
+      const hips = new THREE.Group(); hips.position.set(0,0.95,0); group.add(hips);
+      const spine = new THREE.Group(); hips.add(spine);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42,0.55,0.22), matTorso); torso.position.set(0,0.275,0); spine.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.15,20,20), matHead); head.position.set(0,0.72,0); spine.add(head);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.03,0.08,12), matJoint); nose.rotation.x = Math.PI/2; nose.position.set(0,0.72,0.17); spine.add(nose);
+      function makeArm(sign){ const shoulder = new THREE.Group(); shoulder.position.set(sign*0.28,0.5,0); spine.add(shoulder); const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.048,0.28,6,10), matLimb); upper.position.set(0,-0.17,0); shoulder.add(upper); const elbow = new THREE.Group(); elbow.position.set(0,-0.34,0); shoulder.add(elbow); const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.042,0.26,6,10), matTorso); lower.position.set(0,-0.16,0); elbow.add(lower); return { shoulder, elbow }; }
+      function makeLeg(sign){ const hip = new THREE.Group(); hip.position.set(sign*0.12,0,0); hips.add(hip); const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.06,0.36,6,10), matTorso); upper.position.set(0,-0.22,0); hip.add(upper); const knee = new THREE.Group(); knee.position.set(0,-0.44,0); hip.add(knee); const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.38,6,10), matLimb); lower.position.set(0,-0.22,0); knee.add(lower); return { hip, knee }; }
+      const lArm = makeArm(-1), rArm = makeArm(1), lLeg = makeLeg(-1), rLeg = makeLeg(1);
+      return { model: group, bones: { hips, spine, head, leftUpperArm: lArm.shoulder, leftLowerArm: lArm.elbow, rightUpperArm: rArm.shoulder, rightLowerArm: rArm.elbow, leftUpperLeg: lLeg.hip, leftLowerLeg: lLeg.knee, rightUpperLeg: rLeg.hip, rightLowerLeg: rLeg.knee } };
+    }
+    let currentModel=null, mappedBones={}; const initialRotations = new Map();
+    function recordInitialRotations(){ initialRotations.clear(); Object.values(mappedBones).forEach(b=>{ if(b && !initialRotations.has(b)) initialRotations.set(b, b.rotation.clone()); }); }
+    function resetModelPose(){ initialRotations.forEach((r,b)=> b.rotation.copy(r)); }
+    const BONE_ALIASES = { hips: ["hips","pelvis","root"], spine: ["spine","spine1","chest"], head: ["head","neck"], leftUpperArm: ["leftarm","leftshoulder","upperarm_l"], leftLowerArm: ["leftforearm","lowerarm_l"], rightUpperArm: ["rightarm","rightshoulder","upperarm_r"], rightLowerArm: ["rightforearm","lowerarm_r"], leftUpperLeg: ["leftupleg","leftthigh","thigh_l"], leftLowerLeg: ["leftleg","leftshin","calf_l"], rightUpperLeg: ["rightupleg","rightthigh","thigh_r"], rightLowerLeg: ["rightleg","rightshin","calf_r"] };
+    function mapFbxBones(obj){ const found={}; const cands=[]; obj.traverse(n=>{ if(n.isBone||n.type==="Bone"||n.type==="Object3D") cands.push(n); }); for(const [k,kws] of Object.entries(BONE_ALIASES)){ const m = cands.find(n=>{ const clean=n.name.toLowerCase().replace(/[^a-z0-9]/g,""); return kws.some(kw=>clean.includes(kw)); }); if(m) found[k]=m; } return found; }
+    function fitCameraToModel(center,height){ const aspect = container.clientWidth/Math.max(1,container.clientHeight); const boost = aspect<1?1.45:1.0; defaultTarget.copy(center); defaultCamPos.set(center.x, center.y+0.15, Math.max(3.2, height*1.55)*boost); camera.position.copy(defaultCamPos); controls.target.copy(defaultTarget); controls.update(); fixRendererSize(); }
+    function setActiveModel(obj,bones,label){ if(currentModel) scene.remove(currentModel); currentModel=obj; mappedBones=bones; scene.add(currentModel); recordInitialRotations(); const box=new THREE.Box3().setFromObject(currentModel); const size=new THREE.Vector3(), center=new THREE.Vector3(); box.getSize(size); if(size.y>0){ currentModel.scale.multiplyScalar(1.65/size.y); currentModel.updateMatrixWorld(true); const sb=new THREE.Box3().setFromObject(currentModel); currentModel.position.y-=sb.min.y; currentModel.updateMatrixWorld(true); const fb=new THREE.Box3().setFromObject(currentModel); fb.getSize(size); fb.getCenter(center); } fitCameraToModel(center, size.y||1.65); document.getElementById("bone-info").innerText = `${label} ｜ 已對應骨骼（${Object.keys(mappedBones).length}）：${Object.keys(mappedBones).join(", ")}`; }
+    const simpleDoll = createSimpleDoll(); setActiveModel(simpleDoll.model, simpleDoll.bones, "目前使用：內建簡易 3D 測試公仔");
+    const fbxLoader = new FBXLoader();
+    document.getElementById("fbx-input").addEventListener("change", (e) => { const file=e.target.files?.[0]; if(!file) return; const mb=(file.size/1048576).toFixed(1); const url=URL.createObjectURL(file); fbxLoader.load(url,(fbx)=>{ URL.revokeObjectURL(url); setActiveModel(fbx, mapFbxBones(fbx), `已載入 FBX（${mb} MB）：${file.name}`); }, undefined, ()=>{ URL.revokeObjectURL(url); document.getElementById("bone-info").innerText="載入 FBX 失敗，建議轉 .glb"; }); e.target.value=""; });
+    document.getElementById("btn-reset-view").addEventListener("click", ()=>{ camera.position.copy(defaultCamPos); controls.target.copy(defaultTarget); controls.update(); fixRendererSize(); });
+    document.getElementById("btn-reset-pose").addEventListener("click", resetModelPose);
+
+    // ===== ===== ===== 關鍵修復：企直 + 舉手 / 踏腳 ===== ===== =====
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    // 校準值：你企直嗰陣嘅角度，之後全部減返佢
+    let calib = { shoulderTilt: 0, lShoulder: 0, rShoulder: 0, lElbow: Math.PI, rElbow: Math.PI, lHip: 0, rHip: 0 };
+    let lastLandmarks = null;
+    let wantCalibrate = false;
+
+    document.getElementById("btn-calibrate").addEventListener("click", () => {
+      if (!lastLandmarks) { alert("未 detect 到人，請先企入鏡頭，等左邊出現藍色骨架線再撳。"); return; }
+      wantCalibrate = true; // 下一個 frame 就會記低
+      document.getElementById("cam-status").innerText = "狀態：校準中... 請保持企直 1 秒";
+    });
+
+    function angleBetween3Pts(a,b,c){
+      const v1x=a.x-b.x, v1y=a.y-b.y, v1z=(a.z||0)-(b.z||0);
+      const v2x=c.x-b.x, v2y=c.y-b.y, v2z=(c.z||0)-(b.z||0);
+      const dot=v1x*v2x+v1y*v2y+v1z*v2z;
+      const m1=Math.hypot(v1x,v1y,v1z), m2=Math.hypot(v2x,v2y,v2z);
+      if(m1<1e-5||m2<1e-5) return 0;
+      return Math.acos(clamp(dot/(m1*m2),-1,1));
+    }
+    function smoothRotate(bone, axis, targetAngle, alpha=0.35){
+      if(!bone) return;
+      const base = initialRotations.get(bone);
+      const desired = (base?base[axis]:0) + clamp(targetAngle, -2.0, 2.0);
+      bone.rotation[axis] += (desired - bone.rotation[axis]) * alpha;
+    }
+    function getPoseFeatures(lm){
+      // 修正：用 11號(左膊) 減 12號(右膊)，水平 = 0度，唔會再變 180度
+      const shoulderTilt = Math.atan2(lm[11].y - lm[12].y, lm[11].x - lm[12].x);
+      // 手臂：膊頭 -> 手肘 條 vector 同「向下」嘅夾角
+      // 企直垂手 = 0，舉到水平 = ~90度，舉到頭頂 = ~180度
+      const lShoulder = Math.atan2(lm[13].x - lm[11].x, lm[13].y - lm[11].y); // 左右擺動
+      const rShoulder = Math.atan2(lm[14].x - lm[12].x, lm[14].y - lm[12].y);
+      const lForward = (lm[11].z - lm[13].z); // 向前舉會 z 變
+      const rForward = (lm[12].z - lm[14].z);
+      const lElbow = angleBetween3Pts(lm[11], lm[13], lm[15]);
+      const rElbow = angleBetween3Pts(lm[12], lm[14], lm[16]);
+      const lHipAngle = Math.atan2(lm[25].x - lm[23].x, lm[25].y - lm[23].y);
+      const rHipAngle = Math.atan2(lm[26].x - lm[24].x, lm[26].y - lm[24].y);
+      const lKnee = angleBetween3Pts(lm[23], lm[25], lm[27]);
+      const rKnee = angleBetween3Pts(lm[24], lm[26], lm[28]);
+      return { shoulderTilt, lShoulder, rShoulder, lForward, rForward, lElbow, rElbow, lHipAngle, rHipAngle, lKnee, rKnee };
+    }
+    function applyLandmarksToModel(lm){
+      if(!lm || lm.length<29) return;
+      const f = getPoseFeatures(lm);
+      if(wantCalibrate){
+        calib = { shoulderTilt: f.shoulderTilt, lShoulder: f.lShoulder, rShoulder: f.rShoulder, lElbow: f.lElbow, rElbow: f.rElbow, lHip: f.lHipAngle, rHip: f.rHipAngle };
+        wantCalibrate = false;
+        document.getElementById("cam-status").innerText = "狀態：已校準！而家企直 = 公仔企直，舉手就跟住郁";
+        resetModelPose();
+        return;
+      }
+      // 1. 脊骨：只用「相對」傾斜，唔好用絕對 180度
+      const relTilt = clamp(f.shoulderTilt - calib.shoulderTilt, -0.6, 0.6);
+      smoothRotate(mappedBones.spine, "z", -relTilt * 0.8);
+      smoothRotate(mappedBones.spine, "x", 0);
+
+      // 2. 手臂：舉手 = 向外 + 向前，兩個軸一齊郁先睇得出
+      // 注意：公仔嘅左手 = 畫面右邊，所以要對調一次，唔係會左右調轉
+      // lm 11號係你左手 -> 對應公仔右手 (因為公仔面對你)
+      const lRaise = clamp((f.lShoulder - calib.lShoulder), -2.0, 2.0); // 你左手
+      const rRaise = clamp((f.rShoulder - calib.rShoulder), -2.0, 2.0); // 你右手
+      // 你左手舉 -> 公仔右手舉，咁先似照鏡
+      smoothRotate(mappedBones.rightUpperArm, "z", -lRaise * 1.0);
+      smoothRotate(mappedBones.rightUpperArm, "x", -f.lForward * 2.0);
+      smoothRotate(mappedBones.leftUpperArm, "z", rRaise * 1.0);
+      smoothRotate(mappedBones.leftUpperArm, "x", -f.rForward * 2.0);
+
+      // 手肘：屈曲 = 180度變細，伸直 = 180度
+      const lBend = clamp((calib.lElbow - f.lElbow), -1.5, 1.5);
+      const rBend = clamp((calib.rElbow - f.rElbow), -1.5, 1.5);
+      smoothRotate(mappedBones.rightLowerArm, "x", -lBend * 0.9);
+      smoothRotate(mappedBones.leftLowerArm, "x", -rBend * 0.9);
+
+      // 3. 腳：踏腳 / 抬膝
+      const lLegRaise = clamp((f.lHipAngle - calib.lHip), -1.5, 1.5);
+      const rLegRaise = clamp((f.rHipAngle - calib.rHip), -1.5, 1.5);
+      smoothRotate(mappedBones.rightUpperLeg, "x", -lLegRaise * 1.2);
+      smoothRotate(mappedBones.leftUpperLeg, "x", -rLegRaise * 1.2);
+      const lKneeBend = clamp((calib.lKnee - f.lKnee), -1.5, 1.5);
+      const rKneeBend = clamp((calib.rKnee - f.rKnee), -1.5, 1.5);
+      smoothRotate(mappedBones.rightLowerLeg, "x", lKneeBend * 0.8);
+      smoothRotate(mappedBones.leftLowerLeg, "x", rKneeBend * 0.8);
+    }
+
+    let simMode=false;
+    const simBtn=document.getElementById("btn-sim-pose");
+    simBtn.addEventListener("click", ()=>{ simMode=!simMode; simBtn.classList.toggle("active", simMode); simBtn.innerText = simMode ? "⏹️ 停止模擬動作" : "🏃 模擬動作測試"; if(!simMode) resetModelPose(); });
+    function updateSimulatedPose(t){ const wave=Math.sin(t*2.5), alt=Math.cos(t*2.5); smoothRotate(mappedBones.spine,"z",wave*0.15,0.35); smoothRotate(mappedBones.leftUpperArm,"z",Math.max(0,wave)*1.1,0.35); smoothRotate(mappedBones.leftLowerArm,"x",-Math.abs(wave)*0.7,0.35); smoothRotate(mappedBones.rightUpperArm,"z",-Math.max(0,-wave)*1.1,0.35); smoothRotate(mappedBones.rightLowerArm,"x",-Math.abs(alt)*0.7,0.35); smoothRotate(mappedBones.leftUpperLeg,"x",Math.max(0,-wave)*0.5,0.35); smoothRotate(mappedBones.rightUpperLeg,"x",Math.max(0,wave)*0.5,0.35); }
+
+    const videoEl=window.__cam.video, canvasEl=window.__cam.canvas, ctx2=window.__cam.ctx, statusEl2=document.getElementById("cam-status");
+    let poseLandmarker=null, poseLoading=false;
+    async function initPoseLandmarker(){
+      if(poseLandmarker) return poseLandmarker; if(poseLoading) return null; poseLoading=true;
+      try{
+        const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+        const urls = ["./pose_landmarker_lite.task","https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"];
+        for(let i=0;i<urls.length;i++){
+          try{ statusEl2.innerText=`狀態：載入骨架模型中... (來源 ${i+1}/${urls.length})`; try{ poseLandmarker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:urls[i],delegate:"GPU"},runningMode:"VIDEO",numPoses:1}); }catch{ poseLandmarker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:urls[i],delegate:"CPU"},runningMode:"VIDEO",numPoses:1}); } return poseLandmarker; }catch(e){}
+        }
+        throw new Error("模型載入失敗");
+      }catch(err){ statusEl2.innerText="狀態：骨架模型載入失敗，請檢查 pose_landmarker_lite.task"; return null; } finally{ poseLoading=false; }
+    }
+    const drawingUtils = new DrawingUtils(ctx2); let lastVideoTime=-1;
+    function trackLoop(){
+      requestAnimationFrame(trackLoop);
+      if(!window.__cam.running) return; if(!poseLandmarker) return; if(videoEl.readyState<2) return; if(videoEl.currentTime===lastVideoTime) return;
+      lastVideoTime=videoEl.currentTime;
+      if(canvasEl.width!==videoEl.videoWidth) canvasEl.width=videoEl.videoWidth;
+      if(canvasEl.height!==videoEl.videoHeight) canvasEl.height=videoEl.videoHeight;
+      ctx2.clearRect(0,0,canvasEl.width,canvasEl.height);
+      try{
+        const res = poseLandmarker.detectForVideo(videoEl, performance.now());
+        if(res.landmarks && res.landmarks.length>0){
+          const lm = res.landmarks[0]; lastLandmarks = lm;
+          drawingUtils.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: "#38bdf8", lineWidth: 3 });
+          drawingUtils.drawLandmarks(lm, { color: "#4ade80", radius: 4 });
+          if(!simMode) applyLandmarksToModel(lm);
+        }
+      }catch(e){ console.warn(e); }
+    }
+    trackLoop();
+    window.addEventListener("camera-started", async ()=>{ statusEl2.innerText="狀態：鏡頭畫面已開啟，載入本地骨架模型中..."; const lm=await initPoseLandmarker(); if(lm && window.__cam.running) statusEl2.innerText="狀態：追蹤中（請站／坐入鏡頭畫面）"; });
+    function renderLoop(nowMs=0){ requestAnimationFrame(renderLoop); if(simMode) updateSimulatedPose(nowMs/1000); controls.update(); renderer.render(scene,camera); }
+    renderLoop();
+  </script>
+</body>
+</html>
