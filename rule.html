@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V13 BLE 撳 DATA 版</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:72px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:360px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V13 BLE 撳 DATA 版</h2>
+<p class="small">已確認：呢隻尺係冇自動送，郁係唔會有新包。<br>唯一方法：喺 BLE 模式撳 DATA，網頁就會收到，唔使聚焦。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. 連咗之後，唔好郁，等佢送心跳包<br>2. 將把尺拉到你想要嘅長度，例如 15.00<br>3. <b>撳一下把尺上面粒 DATA</b><br>4. 睇下有冇一個唔同嘅包，上面大字有冇變</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+$('btnClear').onclick=()=>$('log').textContent='';
+let heartPacket = '07 10 27 00 70 17 00 00 01 00';
+
+$('btnBle').onclick=async()=>{
+  try{
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000ff01-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連`);
+    const U = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+
+    function onPacket(name, u8){
+      const h = hex(u8);
+      // 心跳包，直接跳過，唔當讀數
+      if(h === heartPacket){
+        log(`💓 ${name} 心跳包，跳過 HEX[${h}]`);
+        return;
+      }
+      log(`📩 ${name} 新包！唔係心跳 HEX[${h}]`);
+      log(`   → 呢個先係你撳 DATA 之後送嚟嘅讀數包`);
+      // 試晒所有位置解 /1000
+      for(let off=0; off<=u8.length-3; off++){
+        let raw = u8[off] | (u8[off+1]<<8) | (u8[off+2]<<16);
+        if(raw & 0x800000) raw -= 0x1000000;
+        const v = raw/1000;
+        if(Math.abs(v)<300) log(`      位置 ${off} 解做：${v.toFixed(3)} mm`);
+      }
+      log(`   → 睇下邊個數啱你 LCD 嗰個？`);
+      // 如果係 FF03 嚟，優先當佢係讀數
+      if(name==='FF03' && u8.length>=4){
+        let raw = u8[1] | (u8[2]<<8) | (u8[3]<<16);
+        if(raw & 0x800000) raw -= 0x1000000;
+        const v = raw/1000;
+        if(Math.abs(v)<300){
+          $('reading').textContent = v.toFixed(2);
+          log(`   ✅ 暫定讀數 = ${v.toFixed(2)} mm`);
+        }
+      }
+    }
+
+    const svcFee = await server.getPrimaryService(U('fee7'));
+    const fea1 = await svcFee.getCharacteristic(U('fea1'));
+    await fea1.startNotifications();
+    fea1.addEventListener('characteristicvaluechanged', e=> onPacket('FEA1', new Uint8Array(e.target.value.buffer)));
+    log(`✅ 已訂閱 FEA1`);
+
+    const svcFF = await server.getPrimaryService(U('ff01'));
+    const ff03 = await svcFF.getCharacteristic(U('ff03'));
+    await ff03.startNotifications();
+    ff03.addEventListener('characteristicvaluechanged', e=> onPacket('FF03', new Uint8Array(e.target.value.buffer)));
+    log(`✅ 已訂閱 FF03`);
+
+    log(`--- 而家撳一下把尺粒 DATA，睇下有冇新包 ---`);
+    $('status').textContent='狀態：已連 BLE，請撳一下 DATA';
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
