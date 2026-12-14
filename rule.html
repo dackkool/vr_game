@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V11 真讀數版</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:72px;font-weight:900;text-align:center;line-height:1.1}
+  #unit{font-size:20px;color:#7dd3fc;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:300px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V11 真讀數版</h2>
+<p class="small">已確認：真讀數係 <b style="color:#fde047">FEA1 位置 4-6 / 1000</b>，唔係嗰個假 10.00。<br>郁把尺就自動變，唔使撳 DATA。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="unit">mm · BLE 自動</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE (自動讀數)</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+</div>
+
+<div class="card">
+  <div id="raw">原始 HEX：--</div>
+  <div class="small" id="lastUpdate">上次更新：--</div>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+$('btnClear').onclick=()=>$('log').textContent='';
+
+$('btnBle').onclick=async()=>{
+  try{
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000ff01-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連`);
+    const U = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+
+    // 真讀數係 FEA1，唔係 FF03
+    const svc = await server.getPrimaryService(U('fee7'));
+    const fea1 = await svc.getCharacteristic(U('fea1'));
+    await fea1.startNotifications();
+    log(`✅ 已訂閱 FEA1，真讀數通道`);
+
+    fea1.addEventListener('characteristicvaluechanged', e=>{
+      const u8 = new Uint8Array(e.target.value.buffer);
+      $('raw').textContent = `原始 HEX：${hex(u8)}`;
+      // 過濾：一定要 len >= 7，先有真讀數
+      if(u8.length < 7){
+        log(`📩 FEA1 len=${u8.length} 太短，唔係讀數 HEX[${hex(u8)}]`);
+        return;
+      }
+      // 真讀數：位置 4-6，Little Endian 24-bit，有符號，/1000
+      let raw = u8[4] | (u8[5]<<8) | (u8[6]<<16);
+      if(raw & 0x800000) raw -= 0x1000000;
+      const v = raw / 1000;
+      // 合理範圍：-100 到 300，唔合理就唔顯示
+      if(!isFinite(v) || Math.abs(v) > 300){
+        log(`📩 FEA1 HEX[${hex(u8)}] → 解出 ${v.toFixed(3)}，超出範圍，唔顯示`);
+        return;
+      }
+      // 單位：Byte 8 係 01 = mm，如果係其他，之後再對
+      const unitByte = u8.length > 8 ? u8[8] : 1;
+      $('reading').textContent = v.toFixed(2);
+      $('unit').textContent = `mm · BLE 自動 · Byte8=${unitByte}`;
+      $('lastUpdate').textContent = `上次更新：${new Date().toLocaleTimeString()} · HEX[${hex(u8)}]`;
+      log(`✅ 真讀數 = ${v.toFixed(2)} mm  HEX[${hex(u8)}]`);
+    });
+
+    // FF03 都訂埋，睇下有冇其他嘢，但唔用嚟做讀數
+    try{
+      const svcFF = await server.getPrimaryService(U('ff01'));
+      const ff03 = await svcFF.getCharacteristic(U('ff03'));
+      await ff03.startNotifications();
+      log(`✅ 已訂閱 FF03 (只做監察，唔用嚟做讀數)`);
+      ff03.addEventListener('characteristicvaluechanged', e=>{
+        const u8 = new Uint8Array(e.target.value.buffer);
+        log(`📩 FF03 HEX[${hex(u8)}]`);
+      });
+    }catch(e){ log(`FF03 訂閱失敗，唔緊要：${e.message}`); }
+
+    $('status').textContent = '狀態：已連 BLE，郁把尺就自動變，唔使撳 DATA';
+    log(`--- 而家郁把尺，唔使撳 DATA ---`);
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
