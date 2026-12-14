@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V15 搵 FE59</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:64px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:460px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V15 搵 FE59</h2>
+<p class="small">之前全部搵錯：FEA1 係心跳，FF03 係冇嘢。<br>真讀數好大機會喺 <b style="color:#fde047">FE59 → 8ec90002</b> 同 <b style="color:#fde047">FEE7 → FEC9</b>。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE，訂閱晒所有可能</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. 先清 Erro：合埋把尺，拆電等 10 秒再裝，變返 0.00<br>2. 連 V15<br>3. 拉到 15.00，撳一下 DATA<br>4. 睇下邊個 Char 有新包，唔係心跳嗰個</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+$('btnClear').onclick=()=>$('log').textContent='';
+const HEART = '07 10 27 00 70 17 00 00 01 00';
+
+$('btnBle').onclick=async()=>{
+  try{
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000fee7-0000-1000-8000-00805f9b34fb','0000ff01-0000-1000-8000-00805f9b34fb','0000fe59-0000-1000-8000-00805f9b34fb','0000180f-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連，呢版乜都唔送，淨係聽`);
+    const U = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+
+    async function sub(svcShort, charShortOrFull, label){
+      try{
+        const svc = await server.getPrimaryService(U(svcShort));
+        // FE59 嗰啲係 128-bit UUID，唔係 0000xxxx 格式，要直接用全名
+        const charUuid = charShortOrFull.includes('-') ? charShortOrFull : U(charShortOrFull);
+        const ch = await svc.getCharacteristic(charUuid);
+        const props = `notify=${ch.properties.notify} indicate=${ch.properties.indicate} read=${ch.properties.read} write=${ch.properties.write}`;
+        log(`📋 ${label} props: ${props}`);
+        if(ch.properties.notify || ch.properties.indicate){
+          await ch.startNotifications();
+          log(`✅ 已訂閱 ${label}`);
+          ch.addEventListener('characteristicvaluechanged', e=>{
+            const u8 = new Uint8Array(e.target.value.buffer);
+            const h = hex(u8);
+            if(h === HEART){ log(`💓 ${label} 心跳包，跳過`); return; }
+            log(`📩 ${label} 新包！len=${u8.length} HEX[${h}]`);
+            for(let off=0; off<=Math.max(0,u8.length-3); off++){
+              let raw = u8[off] | (u8[off+1]<<8) | (u8[off+2]<<16);
+              if(raw & 0x800000) raw -= 0x1000000;
+              const v = raw/1000;
+              if(Math.abs(v)<300) log(`   → 位置 ${off} = ${v.toFixed(3)} mm`);
+            }
+            log(`   → 睇下邊個數啱你 LCD？`);
+          });
+        } else {
+          log(`   → ${label} 冇 notify，唔會主動送`);
+          if(ch.properties.read){
+            try{ const val = await ch.readValue(); log(`   → Read ${label} = HEX[${hex(new Uint8Array(val.buffer))}]`); }catch(e){}
+          }
+        }
+      }catch(e){ log(`❌ 訂閱 ${label} 失敗：${e.message}`); }
+    }
+
+    // 之前試過嘅，心跳
+    await sub('fee7','fea1','FEA1 (心跳，預計唔會變)');
+    await sub('ff01','ff03','FF03');
+    // 新發現，重點！
+    await sub('fee7','fec9','FEC9 (新發現，有機會係真讀數)');
+    await sub('fe59','8ec90001-f315-4f60-9fb8-838830daea50','FE59-8ec90001');
+    await sub('fe59','8ec90002-f315-4f60-9fb8-838830daea50','FE59-8ec90002 (最有機會係真讀數)');
+    await sub('fe59','00000003-0000-1000-8000-00805f9b34fb','FE59-00000003');
+
+    log(`--- 訂閱完，而家拉到 15.00，撳一下 DATA ---`);
+    $('status').textContent='狀態：已連，郁 / 撳 DATA 試下';
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
