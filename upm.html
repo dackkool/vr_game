@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UPM_09130813 藍牙電子尺即時讀取器</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts (Inter & JetBrains Mono) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- 載入 Font Awesome 圖示 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        .font-mono-digital {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+        /* 數位顯示器微發光效果 */
+        .digital-glow {
+            text-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-sky-500/10 border border-sky-500/30 p-2.5 rounded-xl text-sky-400">
+                    <i class="fa-solid fa-ruler-horizontal text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                        藍牙電子尺讀取系統
+                        <span class="text-xs font-mono-digital bg-slate-800 text-sky-400 px-2 py-0.5 rounded-md border border-slate-700">UPM_09130813</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">支援藍牙鍵盤 (HID) 與 Web Bluetooth (BLE GATT) 雙模式解析</p>
+                </div>
+            </div>
+
+            <!-- 連線控制按鈕區 -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div id="ble-status-badge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700">
+                    <span id="ble-status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="ble-status-text">BLE 未連線</span>
+                </div>
+
+                <button id="btn-connect-ble" onclick="connectBLE(true)" class="bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-lg shadow-sky-900/20 transition flex items-center gap-2 cursor-pointer">
+                    <i class="fa-brands fa-bluetooth-b"></i>
+                    <span>連接 UPM 裝置</span>
+                </button>
+
+                <button id="btn-connect-all" onclick="connectBLE(false)" title="若搜尋不到裝置，可顯示所有附近藍牙設備" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium px-3 py-2 rounded-xl border border-slate-700 transition cursor-pointer">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <span class="hidden md:inline ml-1">掃描全部</span>
+                </button>
+
+                <button id="btn-disconnect-ble" onclick="disconnectBLE()" class="hidden bg-rose-600/90 hover:bg-rose-500 text-white text-sm font-medium px-4 py-2 rounded-xl transition flex items-center gap-2 cursor-pointer">
+                    <i class="fa-solid fa-link-slash"></i>
+                    <span>斷開連線</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 環境提示橫幅 (若非 HTTPS / Localhost 或不支援 Web Bluetooth) -->
+    <div id="env-warning" class="hidden bg-amber-500/10 border-b border-amber-500/30 px-4 py-2.5 text-amber-300 text-xs sm:text-sm">
+        <div class="max-w-7xl mx-auto flex items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+            <span id="env-warning-text">環境提示：Web Bluetooth API 需要透過 HTTPS 或 localhost 開啟（使用 Chrome / Edge 瀏覽器）。若您直接雙擊開啟本地 HTML 檔案，BLE 按鈕可能無法使用，但「模式 A：HID 藍牙鍵盤自動接收」依然可以正常運作！</span>
+        </div>
+    </div>
+
+    <!-- 自訂 Toast 通知框 (取代 alert) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 上半部：主讀數面板 + HID 接收區 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- 左側 (7欄)：大型數位讀數顯示器 -->
+            <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between relative overflow-hidden">
+                <!-- 背景裝飾網格 -->
+                <div class="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] opacity-40 pointer-events-none"></div>
+
+                <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-semibold">
+                            即時測量讀數
+                        </span>
+                        <span id="reading-source-badge" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 text-xs">
+                            等待輸入...
+                        </span>
+                    </div>
+
+                    <!-- 單位切換與倍率設定 -->
+                    <div class="flex items-center gap-2">
+                        <div class="bg-slate-800 p-1 rounded-xl border border-slate-700 flex text-xs font-medium">
+                            <button id="unit-mm" onclick="setUnit('mm')" class="px-3 py-1 rounded-lg bg-sky-600 text-white transition cursor-pointer">mm</button>
+                            <button id="unit-inch" onclick="setUnit('inch')" class="px-3 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">inch</button>
+                        </div>
+                        <button onclick="zeroOffset()" title="將目前數值設為相對零點 (歸零)" class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer">
+                            <i class="fa-solid fa-bullseye mr-1 text-sky-400"></i>相對歸零
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 大型數字顯示框 -->
+                <div class="relative z-10 my-4 bg-slate-950/90 border border-slate-800/80 rounded-2xl p-6 sm:p-8 flex flex-col items-end justify-center shadow-inner">
+                    <div id="offset-indicator" class="hidden text-xs font-mono-digital text-amber-400 mb-1">
+                        已啟用相對歸零 (基準值: <span id="offset-base-val">0.00</span>)
+                        <button onclick="clearOffset()" class="underline ml-1 hover:text-amber-300 cursor-pointer">清除</button>
+                    </div>
+                    <div class="flex items-baseline gap-3 w-full justify-end overflow-hidden">
+                        <span id="main-reading" class="font-mono-digital text-5xl sm:text-7xl font-bold tracking-tight text-sky-400 digital-glow truncate">
+                            0.00
+                        </span>
+                        <span id="main-unit" class="font-mono-digital text-xl sm:text-2xl font-semibold text-slate-400">
+                            mm
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 底部手動記錄與快速操作 -->
+                <div class="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-400">
+                    <div>
+                        <span>最後更新時間：</span>
+                        <span id="last-update-time" class="font-mono-digital text-slate-300">--:--:--</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="recordCurrentManual()" class="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-xl font-medium transition cursor-pointer">
+                            <i class="fa-solid fa-plus mr-1"></i>手動記一筆
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側 (5欄)：模式 A - HID 藍牙鍵盤自動接收區 -->
+            <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-base font-bold text-white flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs font-bold">A</span>
+                            模式 A：HID 藍牙鍵盤接收
+                        </h2>
+                        <span id="hid-focus-status" class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                            <i class="fa-solid fa-circle-dot mr-1 animate-pulse"></i>監聽就緒
+                        </span>
+                    </div>
+
+                    <p class="text-xs text-slate-400 leading-relaxed mb-4">
+                        此型號具備 <code class="text-indigo-300 bg-slate-800 px-1.5 py-0.5 rounded">0x1812 HID</code> 服務。當電子尺已透過系統藍牙配對時，按下尺上的<strong>「發送 / DATA」</strong>按鍵，數值會自動輸入下方框並記錄。
+                    </p>
+
+                    <!-- HID 自動聚焦輸入框 -->
+                    <div class="space-y-3">
+                        <label for="hid-input" class="block text-xs font-medium text-slate-300">
+                            自動接收輸入框 (支援按 Enter 自動送出)：
+                        </label>
+                        <div class="relative">
+                            <input
+                                type="text"
+                                id="hid-input"
+                                autocomplete="off"
+                                placeholder="請按電子尺按鍵，或在此輸入數值按 Enter..."
+                                class="w-full bg-slate-950 border-2 border-indigo-500/40 focus:border-indigo-400 rounded-xl px-4 py-3.5 text-lg font-mono-digital text-white placeholder-slate-600 focus:outline-none transition"
+                            >
+                            <button onclick="submitHidInput()" class="absolute right-2 top-1/2 -translate-y-1/2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-lg transition cursor-pointer">
+                                確認
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 自動聚焦開關與提示 -->
+                <div class="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between">
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="chk-auto-focus" checked class="w-4 h-4 rounded bg-slate-800 border-slate-600 text-indigo-500 focus:ring-indigo-500">
+                        <span class="text-xs text-slate-300">保持輸入框自動聚焦 (方便連續按尺測量)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中間部：模式 B - Web Bluetooth BLE 特徵值即時監聽與協議解析 -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs font-bold">B</span>
+                        模式 B：Web Bluetooth BLE GATT 原始封包與小端序解析
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        自動訂閱 <code class="text-sky-300">0xFFC1 (0xFF03)</code>、<code class="text-sky-300">0xFEE7 (0xFEA1)</code> 與 <code class="text-sky-300">0xFE59 (0x0003)</code>，即時拆解 Hex 與數值。
+                    </p>
+                </div>
+
+                <!-- BLE 解析設定 -->
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <label class="text-slate-400">自動更新主讀數來源：</label>
+                    <select id="ble-active-source" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-sky-500">
+                        <option value="auto">自動偵測 (有數值變化即更新)</option>
+                        <option value="0xff03">僅 0xFF03 (透傳 TX)</option>
+                        <option value="0xfea1">僅 0xFEA1 (0xFEE7 服務)</option>
+                        <option value="0x0003">僅 0x0003 (0xFE59 服務)</option>
+                    </select>
+
+                    <label class="text-slate-400 ml-2">小數位數：</label>
+                    <select id="ble-scale-factor" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-sky-500">
+                        <option value="0.01" selected>÷ 100 (例如 6000 → 60.00)</option>
+                        <option value="0.001">÷ 1000 (例如 6000 → 6.000)</option>
+                        <option value="0.1">÷ 10 (例如 600 → 60.0)</option>
+                        <option value="1">× 1 (原始整數)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 三個核心 Characteristic 狀態卡片 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+                <!-- 卡片 1: 0xFF03 -->
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-300">Service 0xFFC1 → 0xFF03</span>
+                        <span id="status-ff03" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">未訂閱</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mb-2">NOTIFY (常見透傳串口通道)</div>
+                    <div class="bg-slate-900 rounded-lg p-2.5 font-mono-digital text-xs text-sky-300 break-all min-h-[2.5rem] flex items-center" id="hex-ff03">
+                        等待數據...
+                    </div>
+                    <div class="mt-2 text-xs text-slate-400 flex justify-between">
+                        <span>ASCII: <strong id="ascii-ff03" class="text-slate-200 font-mono-digital">-</strong></span>
+                    </div>
+                </div>
+
+                <!-- 卡片 2: 0xFEA1 -->
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-300">Service 0xFEE7 → 0xFEA1</span>
+                        <span id="status-fea1" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">未訂閱</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mb-2">INDICATE / NOTIFY / READ</div>
+                    <div class="bg-slate-900 rounded-lg p-2.5 font-mono-digital text-xs text-emerald-300 break-all min-h-[2.5rem] flex items-center" id="hex-fea1">
+                        等待數據...
+                    </div>
+                    <div class="mt-2 text-xs text-slate-400 flex justify-between items-center">
+                        <span>範例解析測試:</span>
+                        <button onclick="simulateSamplePacket()" class="text-[11px] text-sky-400 hover:underline cursor-pointer">
+                            模擬截圖封包 (07-10-27...)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 卡片 3: 0x0003 -->
+                <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-300">Service 0xFE59 → 0x0003</span>
+                        <span id="status-0003" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">未訂閱</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mb-2">NOTIFY / READ / WRITE</div>
+                    <div class="bg-slate-900 rounded-lg p-2.5 font-mono-digital text-xs text-purple-300 break-all min-h-[2.5rem] flex items-center" id="hex-0003">
+                        等待數據...
+                    </div>
+                    <div class="mt-2 text-xs text-slate-400 flex justify-between">
+                        <span>ASCII: <strong id="ascii-0003" class="text-slate-200 font-mono-digital">-</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Byte-by-Byte 小端序數值解析器 (幫助使用者辨識哪幾個 Byte 是刻度) -->
+            <div class="bg-slate-950 border border-slate-800/90 rounded-xl p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-microchip text-sky-400"></i>
+                        <h3 class="text-xs font-bold text-slate-200">封包 Byte 拆解與 16-bit / 32-bit 小端序 (Little-Endian) 候選數值</h3>
+                    </div>
+                    <span id="parser-source-label" class="text-[11px] font-mono-digital text-slate-400">尚未收到 BLE 封包</span>
+                </div>
+
+                <!-- Byte 陣列顯示 -->
+                <div id="byte-grid" class="flex flex-wrap gap-2 mb-3">
+                    <div class="text-xs text-slate-500 italic">收到封包後，此處將顯示每個 Byte 的索引與 16 進位值...</div>
+                </div>
+
+                <!-- 候選解析數值列表 -->
+                <div id="candidate-values" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+                    <!-- 動態生成候選數值卡片 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 下半部：測量紀錄表 + 除錯日誌 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- 測量紀錄表 (7欄) -->
+            <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-table-list text-emerald-400"></i>
+                        <h2 class="text-base font-bold text-white">測量歷史紀錄</h2>
+                        <span id="record-count" class="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full font-mono-digital">0 筆</span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button onclick="exportCSV()" class="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+                            <i class="fa-solid fa-file-csv"></i>
+                            <span>匯出 CSV</span>
+                        </button>
+                        <button onclick="copyAllRecords()" class="bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+                            <i class="fa-regular fa-copy"></i>
+                            <span>複製全部</span>
+                        </button>
+                        <button onclick="clearRecords()" class="bg-slate-800 hover:bg-rose-950/60 text-rose-400 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer">
+                            <i class="fa-solid fa-trash-can"></i>
+                            <span>清除</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 表格容器 -->
+                <div class="overflow-x-auto flex-1 max-h-80 overflow-y-auto border border-slate-800 rounded-xl">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-950 text-slate-400 sticky top-0 z-10">
+                            <tr>
+                                <th class="py-2.5 px-3 font-medium border-b border-slate-800">#</th>
+                                <th class="py-2.5 px-3 font-medium border-b border-slate-800">時間</th>
+                                <th class="py-2.5 px-3 font-medium border-b border-slate-800">測量數值</th>
+                                <th class="py-2.5 px-3 font-medium border-b border-slate-800">來源</th>
+                                <th class="py-2.5 px-3 font-medium border-b border-slate-800">原始封包 / 文字</th>
+                            </tr>
+                        </thead>
+                        <tbody id="records-tbody" class="divide-y divide-slate-800/70 bg-slate-900/50">
+                            <tr id="empty-record-row">
+                                <td colspan="5" class="py-8 text-center text-slate-500">
+                                    尚無測量紀錄，請按下電子尺發送鍵或連接 BLE 開始測量
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 連線狀態與除錯日誌 (5欄) -->
+            <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-terminal text-amber-400"></i>
+                        <h2 class="text-base font-bold text-white">系統除錯日誌 (Debug Console)</h2>
+                    </div>
+                    <button onclick="clearLogs()" class="text-xs text-slate-400 hover:text-white transition cursor-pointer">
+                        清空日誌
+                    </button>
+                </div>
+
+                <div id="debug-console" class="flex-1 bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono-digital text-[11px] leading-relaxed overflow-y-auto max-h-80 space-y-1.5">
+                    <!-- 動態日誌項目 -->
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 隱藏的複製專用 Textarea -->
+    <textarea id="clipboard-helper" class="sr-only" aria-hidden="true"></textarea>
+
+    <script>
+        /**
+         * 全域狀態變數管理
+         */
+        const AppState = {
+            device: null,
+            server: null,
+            currentUnit: 'mm',
+            rawNumericValue: 0,
+            offsetValue: 0,
+            hasOffset: false,
+            records: [],
+            selectedByteOffset: 4, // 預設鎖定第 4~5 Byte (例如 70-17 -> 6000)
+            lastPacketBytes: null,
+            lastPacketSource: ''
+        };
+
+        // 目標藍牙服務與特徵值 UUID 定義 (統一使用小寫 16-bit 或完整 128-bit UUID)
+        const BLE_CONFIG = {
+            SERVICES: {
+                UNKNOWN_FFC1: 0xffc1,
+                WECHAT_FEE7: 0xfee7,
+                SECURE_DFU: 0xfe59,
+                HID_SERVICE: 0x1812,
+                BATTERY: 0x180f,
+                DEVICE_INFO: 0x180a
+            },
+            CHARACTERISTICS: {
+                FF03_TX: 0xff03,
+                FEA1_DATA: 0xfea1,
+                FEA2_CTRL: 0xfea2,
+                DFU_0003: 0x0003
+            }
+        };
+
+        /**
+         * 初始化與環境檢查
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            checkEnvironment();
+            initHidListeners();
+            logDebug('系統初始化完成，等待裝置連線或 HID 鍵盤輸入...', 'info');
+        });
+
+        /**
+         * 檢查瀏覽器與 HTTPS / Localhost 執行環境
+         */
+        function checkEnvironment() {
+            const isSecure = window.isSecureContext;
+            const hasBluetooth = !!navigator.bluetooth;
+            const warningBox = document.getElementById('env-warning');
+            const warningText = document.getElementById('env-warning-text');
+
+            if (!hasBluetooth) {
+                warningBox.classList.remove('hidden');
+                warningText.textContent = '警告：目前瀏覽器不支援 Web Bluetooth API。請使用桌面版或 Android 版 Chrome / Edge 瀏覽器。您仍可使用「模式 A：HID 藍牙鍵盤接收」。';
+                logDebug('瀏覽器不支援 navigator.bluetooth', 'error');
+            } else if (!isSecure) {
+                warningBox.classList.remove('hidden');
+                warningText.textContent = '安全環境提示：Web Bluetooth 必須在 HTTPS 或 localhost 網域下運作。若直接以 file:// 開啟，BLE 連線將會被瀏覽器阻擋。';
+                logDebug('目前非安全上下文 (isSecureContext = false)，BLE 可能無法啟動', 'warn');
+            } else {
+                logDebug('環境檢查通過：支援 Web Bluetooth API 且處於安全上下文。', 'success');
+            }
+        }
+
+        /**
+         * 顯示自訂浮動提示訊息 (取代原生 alert)
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                info: 'bg-slate-800 border-sky-500/50 text-sky-200',
+                success: 'bg-slate-800 border-emerald-500/50 text-emerald-200',
+                warn: 'bg-slate-800 border-amber-500/50 text-amber-200',
+                error: 'bg-slate-800 border-rose-500/50 text-rose-200'
+            };
+            const icons = {
+                info: 'fa-circle-info text-sky-400',
+                success: 'fa-circle-check text-emerald-400',
+                warn: 'fa-triangle-exclamation text-amber-400',
+                error: 'fa-circle-xmark text-rose-400'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        /**
+         * 寫入除錯日誌
+         */
+        function logDebug(msg, level = 'info') {
+            const consoleEl = document.getElementById('debug-console');
+            const time = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+            
+            const colorMap = {
+                info: 'text-slate-300',
+                success: 'text-emerald-400',
+                warn: 'text-amber-400',
+                error: 'text-rose-400',
+                packet: 'text-sky-400'
+            };
+
+            const line = document.createElement('div');
+            line.className = `${colorMap[level] || 'text-slate-300'} break-words`;
+            line.innerHTML = `<span class="text-slate-500">[${time}]</span> ${escapeHtml(msg)}`;
+            
+            consoleEl.appendChild(line);
+            consoleEl.scrollTop = consoleEl.scrollHeight;
+        }
+
+        function clearLogs() {
+            document.getElementById('debug-console').innerHTML = '';
+            logDebug('日誌已清空', 'info');
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        /**
+         * ==========================================
+         * 模式 A：HID 藍牙鍵盤自動接收邏輯
+         * ==========================================
+         */
+        function initHidListeners() {
+            const hidInput = document.getElementById('hid-input');
+            const chkAutoFocus = document.getElementById('chk-auto-focus');
+            const focusBadge = document.getElementById('hid-focus-status');
+
+            // 初始聚焦
+            hidInput.focus();
+
+            // 監聽 Enter 鍵送出
+            hidInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    submitHidInput();
+                }
+            });
+
+            // 監聽聚焦狀態變化，更新 UI 徽章
+            hidInput.addEventListener('focus', () => {
+                focusBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
+                focusBadge.innerHTML = '<i class="fa-solid fa-circle-dot mr-1 animate-pulse"></i>監聽就緒 (已聚焦)';
+            });
+
+            hidInput.addEventListener('blur', () => {
+                focusBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700';
+                focusBadge.innerHTML = '<i class="fa-regular fa-circle mr-1"></i>未聚焦';
+
+                // 若勾選自動聚焦，且點擊的不是表單控件或按鈕，自動重新聚焦
+                if (chkAutoFocus.checked) {
+                    setTimeout(() => {
+                        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+                        if (!['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(activeTag)) {
+                            hidInput.focus();
+                        }
+                    }, 150);
+                }
+            });
+
+            // 點擊空白處時自動聚焦回接收框
+            document.addEventListener('click', (e) => {
+                if (!chkAutoFocus.checked) return;
+                const targetTag = e.target.tagName;
+                if (!['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA', 'A', 'LABEL'].includes(targetTag)) {
+                    hidInput.focus();
+                }
+            });
+        }
+
+        function submitHidInput() {
+            const hidInput = document.getElementById('hid-input');
+            const rawStr = hidInput.value.trim();
+            if (!rawStr) return;
+
+            // 嘗試從字串中提取數字（支援負號與小數點，例如 "+12.34mm" -> 12.34）
+            const match = rawStr.match(/[-+]?\d*\.?\d+/);
+            if (match) {
+                const numericVal = parseFloat(match[0]);
+                // 偵測字串是否內含單位
+                if (rawStr.toLowerCase().includes('in')) {
+                    setUnit('inch', false);
+                } else if (rawStr.toLowerCase().includes('mm')) {
+                    setUnit('mm', false);
+                }
+
+                updateMainReading(numericVal, 'HID 鍵盤輸入', rawStr, true);
+                logDebug(`HID 收到讀數: ${numericVal} (原始字串: "${rawStr}")`, 'success');
+            } else {
+                showToast(`無法從 "${rawStr}" 解析出有效數字`, 'warn');
+                logDebug(`HID 收到非數字字串: "${rawStr}"`, 'warn');
+            }
+
+            hidInput.value = '';
+            hidInput.focus();
+        }
+
+        /**
+         * ==========================================
+         * 模式 B：Web Bluetooth BLE 連線與訂閱邏輯
+         * ==========================================
+         */
+        async function connectBLE(filterByPrefix = true) {
+            if (!navigator.bluetooth) {
+                showToast('此瀏覽器不支援 Web Bluetooth API', 'error');
+                return;
+            }
+
+            try {
+                logDebug(filterByPrefix ? '正在搜尋名稱以 UPM_ 開頭的藍牙裝置...' : '正在掃描附近所有藍牙裝置...', 'info');
+
+                // 設定裝置過濾器與 optionalServices (完整宣告所有截圖中的服務 UUID)
+                const optionalServices = [
+                    BLE_CONFIG.SERVICES.UNKNOWN_FFC1, // 0xFFC1
+                    BLE_CONFIG.SERVICES.WECHAT_FEE7,  // 0xFEE7
+                    BLE_CONFIG.SERVICES.SECURE_DFU,   // 0xFE59
+                    BLE_CONFIG.SERVICES.HID_SERVICE,  // 0x1812 (註：瀏覽器安全策略通常會封鎖此服務存取)
+                    BLE_CONFIG.SERVICES.BATTERY,      // 0x180F
+                    BLE_CONFIG.SERVICES.DEVICE_INFO   // 0x180A
+                ];
+
+                const requestOptions = filterByPrefix
+                    ? { filters: [{ namePrefix: 'UPM_' }], optionalServices }
+                    : { acceptAllDevices: true, optionalServices };
+
+                const device = await navigator.bluetooth.requestDevice(requestOptions);
+                AppState.device = device;
+
+                logDebug(`已選擇裝置: ${device.name || '未命名裝置'} (ID: ${device.id})`, 'info');
+                updateBleConnectionUI('connecting', `連線中 (${device.name || 'UPM'})...`);
+
+                // 監聽斷線事件
+                device.addEventListener('gattserverdisconnected', onBleDisconnected);
+
+                // 連接 GATT Server
+                const server = await device.gatt.connect();
+                AppState.server = server;
+                logDebug('GATT Server 連線成功！正在探索服務與特徵值...', 'success');
+                updateBleConnectionUI('connected', `已連線: ${device.name || 'UPM_09130813'}`);
+                showToast(`已成功連接 ${device.name || '藍牙電子尺'}`, 'success');
+
+                // 依序嘗試訂閱三大目標服務的特徵值
+                await subscribeTargetCharacteristic(
+                    server,
+                    BLE_CONFIG.SERVICES.UNKNOWN_FFC1,
+                    BLE_CONFIG.CHARACTERISTICS.FF03_TX,
+                    'status-ff03',
+                    '0xFF03'
+                );
+
+                await subscribeTargetCharacteristic(
+                    server,
+                    BLE_CONFIG.SERVICES.WECHAT_FEE7,
+                    BLE_CONFIG.CHARACTERISTICS.FEA1_DATA,
+                    'status-fea1',
+                    '0xFEA1'
+                );
+
+                await subscribeTargetCharacteristic(
+                    server,
+                    BLE_CONFIG.SERVICES.SECURE_DFU,
+                    BLE_CONFIG.CHARACTERISTICS.DFU_0003,
+                    'status-0003',
+                    '0x0003'
+                );
+
+                // 測試檢查 0x1812 HID 服務是否被瀏覽器封鎖
+                try {
+                    await server.getPrimaryService(BLE_CONFIG.SERVICES.HID_SERVICE);
+                    logDebug('0x1812 HID 服務可存取 (罕見)', 'info');
+                } catch (hidErr) {
+                    logDebug('提示：0x1812 (HID) 服務已被瀏覽器安全策略封鎖 (此為正常現象，請直接透過模式 A 接收鍵盤輸入)。', 'warn');
+                }
+
+            } catch (error) {
+                if (error.name === 'NotFoundError') {
+                    logDebug('使用者取消了裝置選擇視窗。', 'warn');
+                } else {
+                    logDebug(`BLE 連線發生錯誤: ${error.message}`, 'error');
+                    showToast(`BLE 連線失敗: ${error.message}`, 'error');
+                }
+                updateBleConnectionUI('disconnected', 'BLE 未連線');
+            }
+        }
+
+        /**
+         * 訂閱特定 Service 下的 Characteristic Notification / Indication
+         */
+        async function subscribeTargetCharacteristic(server, serviceUuid, charUuid, badgeId, label) {
+            const badgeEl = document.getElementById(badgeId);
+            try {
+                const service = await server.getPrimaryService(serviceUuid);
+                const characteristic = await service.getCharacteristic(charUuid);
+
+                // 若支援 READ，先主動讀取一次初始值
+                if (characteristic.properties.read) {
+                    try {
+                        const initialVal = await characteristic.readValue();
+                        logDebug(`[${label}] 初始讀取成功 (${initialVal.byteLength} bytes)`, 'info');
+                        handleBleDataReceived(label, initialVal, false);
+                    } catch (readErr) {
+                        logDebug(`[${label}] 初始讀取略過: ${readErr.message}`, 'warn');
+                    }
+                }
+
+                // 啟動 Notification / Indication
+                if (characteristic.properties.notify || characteristic.properties.indicate) {
+                    await characteristic.startNotifications();
+                    characteristic.addEventListener('characteristicvaluechanged', (event) => {
+                        handleBleDataReceived(label, event.target.value, true);
+                    });
+
+                    badgeEl.className = 'text-[11px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+                    badgeEl.textContent = '已訂閱監聽中';
+                    logDebug(`[${label}] 成功訂閱 Notification / Indication！`, 'success');
+                } else {
+                    badgeEl.className = 'text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400';
+                    badgeEl.textContent = '不支援通知';
+                    logDebug(`[${label}] 該特徵值不支援 Notify 或 Indicate`, 'warn');
+                }
+
+            } catch (err) {
+                badgeEl.className = 'text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-400';
+                badgeEl.textContent = '無法存取';
+                logDebug(`[${label}] 訂閱失敗: ${err.message}`, 'error');
+            }
+        }
+
+        /**
+         * 斷開 BLE 連線
+         */
+        function disconnectBLE() {
+            if (AppState.device && AppState.device.gatt.connected) {
+                AppState.device.gatt.disconnect();
+                logDebug('已手動斷開藍牙連線。', 'info');
+            }
+        }
+
+        function onBleDisconnected() {
+            logDebug('藍牙裝置已斷開連線！', 'warn');
+            showToast('藍牙電子尺已斷開連線', 'warn');
+            updateBleConnectionUI('disconnected', 'BLE 已斷線');
+
+            ['status-ff03', 'status-fea1', 'status-0003'].forEach(id => {
+                const el = document.getElementById(id);
+                el.className = 'text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400';
+                el.textContent = '未訂閱';
+            });
+        }
+
+        function updateBleConnectionUI(state, text) {
+            const badge = document.getElementById('ble-status-badge');
+            const dot = document.getElementById('ble-status-dot');
+            const statusText = document.getElementById('ble-status-text');
+            const btnConnect = document.getElementById('btn-connect-ble');
+            const btnScanAll = document.getElementById('btn-connect-all');
+            const btnDisconnect = document.getElementById('btn-disconnect-ble');
+
+            statusText.textContent = text;
+
+            if (state === 'connected') {
+                badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                btnConnect.classList.add('hidden');
+                btnScanAll.classList.add('hidden');
+                btnDisconnect.classList.remove('hidden');
+            } else if (state === 'connecting') {
+                badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30';
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+            } else {
+                badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700';
+                dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                btnConnect.classList.remove('hidden');
+                btnScanAll.classList.remove('hidden');
+                btnDisconnect.classList.add('hidden');
+            }
+        }
+
+        /**
+         * ==========================================
+         * BLE 封包解析核心 (Hex / ASCII / 小端序拆解)
+         * ==========================================
+         */
+        function handleBleDataReceived(sourceLabel, dataView, isNotification = true) {
+            const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+            const hexStr = Array.from(bytes)
+                .map(b => b.toString(16).padStart(2, '0').toUpperCase())
+                .join('-');
+
+            // 解碼可讀 ASCII 字元
+            const asciiStr = Array.from(bytes)
+                .map(b => (b >= 32 && b <= 126) ? String.fromCharCode(b) : '.')
+                .join('');
+
+            logDebug(`[${sourceLabel}] 收到封包 (${bytes.length}B): ${hexStr}`, 'packet');
+
+            // 更新對應卡片 UI
+            if (sourceLabel === '0xFF03') {
+                document.getElementById('hex-ff03').textContent = hexStr;
+                document.getElementById('ascii-ff03').textContent = asciiStr;
+            } else if (sourceLabel === '0xFEA1') {
+                document.getElementById('hex-fea1').textContent = hexStr;
+            } else if (sourceLabel === '0x0003') {
+                document.getElementById('hex-0003').textContent = hexStr;
+                document.getElementById('ascii-0003').textContent = asciiStr;
+            }
+
+            // 更新下方 Byte-by-Byte 解析器
+            AppState.lastPacketBytes = bytes;
+            AppState.lastPacketSource = sourceLabel;
+            renderByteParser(bytes, sourceLabel);
+
+            // 判斷是否需要自動更新主讀數面板
+            const activeSourceFilter = document.getElementById('ble-active-source').value;
+            const shouldUpdate =
+                activeSourceFilter === 'auto' ||
+                activeSourceFilter.toLowerCase() === sourceLabel.toLowerCase();
+
+            if (shouldUpdate) {
+                const parsedValue = extractReadingFromBytes(bytes, asciiStr);
+                if (parsedValue !== null && !isNaN(parsedValue)) {
+                    updateMainReading(parsedValue, `BLE (${sourceLabel})`, hexStr, isNotification);
+                }
+            }
+        }
+
+        /**
+         * 嘗試從封包中自動提取有效讀數
+         * 策略 1：若 ASCII 內含明確小數格式 (如 "+012.34" 或 "60.00")，優先解析 ASCII
+         * 策略 2：否則依據使用者點選的 Byte Offset (預設 index 4，對應截圖 70-17 = 6000) 進行小端序解析
+         */
+        function extractReadingFromBytes(bytes, asciiStr) {
+            const scale = parseFloat(document.getElementById('ble-scale-factor').value) || 0.01;
+
+            // 策略 1：檢查 ASCII 是否為純數字/小數字串 (常見於 0xFF03 透傳串口)
+            const cleanAscii = asciiStr.replace(/\./g, (m, offset, str) => {
+                // 保留數字中間的小數點，過濾不可見字元替換成的點
+                const prev = str[offset - 1];
+                const next = str[offset + 1];
+                return (prev >= '0' && prev <= '9' && next >= '0' && next <= '9') ? '.' : '';
+            }).trim();
+
+            const asciiMatch = cleanAscii.match(/^[-+]?\d+\.\d+$/);
+            if (asciiMatch) {
+                return parseFloat(asciiMatch[0]);
+            }
+
+            // 策略 2：使用 16-bit 小端序 (Int16LE) 解析指定位移
+            const offset = AppState.selectedByteOffset;
+            if (bytes.length >= offset + 2) {
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const rawInt16 = view.getInt16(offset, true); // true = Little-Endian
+                return Number((rawInt16 * scale).toFixed(4));
+            } else if (bytes.length >= 2) {
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const rawInt16 = view.getInt16(0, true);
+                return Number((rawInt16 * scale).toFixed(4));
+            }
+
+            return null;
+        }
+
+        /**
+         * 渲染 Byte 陣列與所有可能的 16-bit / 32-bit 小端序數值
+         */
+        function renderByteParser(bytes, sourceLabel) {
+            const byteGrid = document.getElementById('byte-grid');
+            const candidatesEl = document.getElementById('candidate-values');
+            const labelEl = document.getElementById('parser-source-label');
+            const scale = parseFloat(document.getElementById('ble-scale-factor').value) || 0.01;
+
+            labelEl.textContent = `來源: ${sourceLabel} | 長度: ${bytes.length} Bytes (點擊下方卡片可鎖定預設解析欄位)`;
+
+            // 1. 渲染每個 Byte 方塊
+            byteGrid.innerHTML = '';
+            bytes.forEach((b, idx) => {
+                const isSelected = (idx === AppState.selectedByteOffset || idx === AppState.selectedByteOffset + 1);
+                const box = document.createElement('div');
+                box.className = `px-2.5 py-1.5 rounded-lg border font-mono-digital text-center transition ${
+                    isSelected
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300'
+                }`;
+                box.innerHTML = `
+                    <div class="text-[10px] text-slate-500">[${idx}]</div>
+                    <div class="text-xs font-bold">${b.toString(16).padStart(2, '0').toUpperCase()}</div>
+                    <div class="text-[10px] text-slate-400">${b}</div>
+                `;
+                byteGrid.appendChild(box);
+            });
+
+            // 2. 計算所有可能的 16-bit Little-Endian (Int16LE) 與 32-bit Little-Endian (Int32LE)
+            candidatesEl.innerHTML = '';
+            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+            for (let i = 0; i <= bytes.length - 2; i++) {
+                const int16Val = view.getInt16(i, true);
+                const scaledVal = (int16Val * scale).toFixed(scale === 0.001 ? 3 : (scale === 0.01 ? 2 : (scale === 0.1 ? 1 : 0)));
+                const isLocked = (i === AppState.selectedByteOffset);
+
+                const card = document.createElement('button');
+                card.onclick = () => {
+                    AppState.selectedByteOffset = i;
+                    renderByteParser(bytes, sourceLabel);
+                    updateMainReading(parseFloat(scaledVal), `BLE (${sourceLabel} [${i}..${i+1}])`, `Byte[${i}..${i+1}]`, false);
+                    showToast(`已鎖定 Byte[${i}..${i+1}] 作為主讀數來源`, 'info');
+                };
+
+                card.className = `text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                    isLocked
+                        ? 'bg-sky-950/70 border-sky-500 ring-1 ring-sky-500/50'
+                        : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                        <span>Byte [${i}..${i+1}] (16LE)</span>
+                        ${isLocked ? '<span class="text-sky-400 font-bold">★ 鎖定</span>' : ''}
+                    </div>
+                    <div class="font-mono-digital text-sm font-bold text-white">${scaledVal} <span class="text-[10px] font-normal text-slate-400">${AppState.currentUnit}</span></div>
+                    <div class="font-mono-digital text-[10px] text-slate-500">原始整數: ${int16Val}</div>
+                `;
+                candidatesEl.appendChild(card);
+            }
+
+            // 額外顯示 32-bit 小端序 (若長度 >= 4)
+            if (bytes.length >= 8) {
+                const int32Val = view.getInt32(4, true);
+                const scaled32 = (int32Val * scale).toFixed(2);
+                const card32 = document.createElement('div');
+                card32.className = 'text-left p-2.5 rounded-xl border bg-slate-900/60 border-slate-800';
+                card32.innerHTML = `
+                    <div class="text-[10px] text-purple-400 mb-1">Byte [4..7] (32-bit LE)</div>
+                    <div class="font-mono-digital text-sm font-bold text-purple-200">${scaled32}</div>
+                    <div class="font-mono-digital text-[10px] text-slate-500">原始整數: ${int32Val}</div>
+                `;
+                candidatesEl.appendChild(card32);
+            }
+        }
+
+        /**
+         * 模擬截圖中的封包：07-10-27-00-70-17-00-00-01-00
+         * 其中 70-17 (Little-Endian) = 0x1770 = 6000 -> 60.00 mm
+         */
+        function simulateSamplePacket() {
+            const sampleBytes = new Uint8Array([0x07, 0x10, 0x27, 0x00, 0x70, 0x17, 0x00, 0x00, 0x01, 0x00]);
+            const dataView = new DataView(sampleBytes.buffer);
+            AppState.selectedByteOffset = 4; // 鎖定 70-17
+            handleBleDataReceived('0xFEA1', dataView, true);
+            showToast('已載入截圖範例封包 (70-17 = 6000 → 60.00 mm)', 'info');
+        }
+
+        /**
+         * ==========================================
+         * 主讀數更新、單位轉換與相對歸零
+         * ==========================================
+         */
+        function updateMainReading(rawVal, source, rawPacketText, autoRecord = true) {
+            AppState.rawNumericValue = rawVal;
+
+            const displayVal = AppState.hasOffset ? (rawVal - AppState.offsetValue) : rawVal;
+            const formatted = formatNumberByUnit(displayVal, AppState.currentUnit);
+
+            document.getElementById('main-reading').textContent = formatted;
+            document.getElementById('reading-source-badge').textContent = `來源：${source}`;
+
+            const nowStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+            document.getElementById('last-update-time').textContent = nowStr;
+
+            if (autoRecord) {
+                addRecord(formatted, AppState.currentUnit, source, rawPacketText);
+            }
+        }
+
+        function formatNumberByUnit(val, unit) {
+            const decimals = unit === 'inch' ? 4 : 2;
+            return Number(val).toFixed(decimals);
+        }
+
+        function setUnit(unit, convertCurrent = true) {
+            if (AppState.currentUnit === unit) return;
+
+            const prevUnit = AppState.currentUnit;
+            AppState.currentUnit = unit;
+
+            // 更新按鈕外觀
+            const btnMm = document.getElementById('unit-mm');
+            const btnInch = document.getElementById('unit-inch');
+            if (unit === 'mm') {
+                btnMm.className = 'px-3 py-1 rounded-lg bg-sky-600 text-white transition cursor-pointer';
+                btnInch.className = 'px-3 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+            } else {
+                btnInch.className = 'px-3 py-1 rounded-lg bg-sky-600 text-white transition cursor-pointer';
+                btnMm.className = 'px-3 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+            }
+
+            document.getElementById('main-unit').textContent = unit;
+
+            // 換算現有數值 (1 inch = 25.4 mm)
+            if (convertCurrent) {
+                if (prevUnit === 'mm' && unit === 'inch') {
+                    AppState.rawNumericValue = AppState.rawNumericValue / 25.4;
+                    AppState.offsetValue = AppState.offsetValue / 25.4;
+                } else if (prevUnit === 'inch' && unit === 'mm') {
+                    AppState.rawNumericValue = AppState.rawNumericValue * 25.4;
+                    AppState.offsetValue = AppState.offsetValue * 25.4;
+                }
+            }
+
+            const displayVal = AppState.hasOffset
+                ? (AppState.rawNumericValue - AppState.offsetValue)
+                : AppState.rawNumericValue;
+
+            document.getElementById('main-reading').textContent = formatNumberByUnit(displayVal, unit);
+            if (AppState.hasOffset) {
+                document.getElementById('offset-base-val').textContent = formatNumberByUnit(AppState.offsetValue, unit);
+            }
+        }
+
+        function zeroOffset() {
+            AppState.offsetValue = AppState.rawNumericValue;
+            AppState.hasOffset = true;
+
+            document.getElementById('offset-indicator').classList.remove('hidden');
+            document.getElementById('offset-base-val').textContent = formatNumberByUnit(AppState.offsetValue, AppState.currentUnit);
+            document.getElementById('main-reading').textContent = formatNumberByUnit(0, AppState.currentUnit);
+            showToast('已設為相對零點 (0.00)', 'info');
+        }
+
+        function clearOffset() {
+            AppState.offsetValue = 0;
+            AppState.hasOffset = false;
+            document.getElementById('offset-indicator').classList.add('hidden');
+            document.getElementById('main-reading').textContent = formatNumberByUnit(AppState.rawNumericValue, AppState.currentUnit);
+            showToast('已恢復絕對讀數', 'info');
+        }
+
+        function recordCurrentManual() {
+            const currentDisplay = document.getElementById('main-reading').textContent;
+            addRecord(currentDisplay, AppState.currentUnit, '手動記錄', 'Manual Capture');
+            showToast(`已手動記錄：${currentDisplay} ${AppState.currentUnit}`, 'success');
+        }
+
+        /**
+         * ==========================================
+         * 測量歷史紀錄管理與匯出 (CSV / 複製 / 清除)
+         * ==========================================
+         */
+        function addRecord(valueStr, unit, source, rawPacket) {
+            const now = new Date();
+            const timestamp = now.toLocaleTimeString('zh-TW', { hour12: false }) + '.' + String(now.getMilliseconds()).padStart(3, '0');
+
+            const record = {
+                index: AppState.records.length + 1,
+                timestamp,
+                value: valueStr,
+                unit,
+                source,
+                rawPacket
+            };
+
+            AppState.records.unshift(record); // 最新一筆放最上方
+            renderRecordsTable();
+        }
+
+        function renderRecordsTable() {
+            const tbody = document.getElementById('records-tbody');
+            const countBadge = document.getElementById('record-count');
+            countBadge.textContent = `${AppState.records.length} 筆`;
+
+            if (AppState.records.length === 0) {
+                tbody.innerHTML = `
+                    <tr id="empty-record-row">
+                        <td colspan="5" class="py-8 text-center text-slate-500">
+                            尚無測量紀錄，請按下電子尺發送鍵或連接 BLE 開始測量
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            tbody.innerHTML = AppState.records.map((rec, idx) => `
+                <tr class="${idx === 0 ? 'bg-sky-500/10' : 'hover:bg-slate-800/50'} transition">
+                    <td class="py-2 px-3 font-mono-digital text-slate-400">${rec.index}</td>
+                    <td class="py-2 px-3 font-mono-digital text-slate-300">${rec.timestamp}</td>
+                    <td class="py-2 px-3 font-mono-digital font-bold text-sky-400">${rec.value} <span class="text-[10px] font-normal text-slate-400">${rec.unit}</span></td>
+                    <td class="py-2 px-3 text-slate-300">${escapeHtml(rec.source)}</td>
+                    <td class="py-2 px-3 font-mono-digital text-[11px] text-slate-400 max-w-[180px] truncate" title="${escapeHtml(rec.rawPacket)}">${escapeHtml(rec.rawPacket)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function exportCSV() {
+            if (AppState.records.length === 0) {
+                showToast('目前沒有可匯出的測量紀錄', 'warn');
+                return;
+            }
+
+            // 加入 UTF-8 BOM 確保 Excel 開啟中文不亂碼
+            const bom = '\uFEFF';
+            const headers = ['序號,時間,測量數值,單位,來源,原始封包資料'];
+            const rows = [...AppState.records].reverse().map(r =>
+                `${r.index},"${r.timestamp}",${r.value},"${r.unit}","${r.source}","${r.rawPacket}"`
+            );
+
+            const csvContent = bom + headers.concat(rows).join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement('a');
+            const dateStr = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            link.href = url;
+            link.download = `UPM_09130813_測量紀錄_${dateStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast('CSV 檔案已匯出下載', 'success');
+        }
+
+        function copyAllRecords() {
+            if (AppState.records.length === 0) {
+                showToast('目前沒有可複製的紀錄', 'warn');
+                return;
+            }
+
+            const textLines = [...AppState.records].reverse().map(r =>
+                `#${r.index}\t${r.timestamp}\t${r.value} ${r.unit}\t[${r.source}]\t${r.rawPacket}`
+            ).join('\n');
+
+            // 使用 textarea + document.execCommand('copy') 確保在各種環境與 iFrame 內穩定運作
+            const helper = document.getElementById('clipboard-helper');
+            helper.value = textLines;
+            helper.select();
+            try {
+                document.execCommand('copy');
+                showToast(`已複製 ${AppState.records.length} 筆測量紀錄到剪貼簿`, 'success');
+            } catch (err) {
+                showToast('複製失敗，請手動選取表格複製', 'error');
+            }
+        }
+
+        function clearRecords() {
+            if (AppState.records.length === 0) return;
+            AppState.records = [];
+            renderRecordsTable();
+            showToast('已清除所有測量紀錄', 'info');
+        }
+    </script>
+</body>
+</html>
