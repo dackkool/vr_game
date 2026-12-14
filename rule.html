@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V17 你嗰隻尺版</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:64px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:440px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V17 你嗰隻尺版</h2>
+<p class="small">V16 錯咗：FFE0 係另一隻尺 (09120315) 先有，你嗰隻 (09130813) 係用 <b style="color:#fde047">FE59 / FEE7 / FF01</b>。<br>V17 會掃晒你嗰隻有嘅所有 Service，唔會再硬搵 FFE0。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE（HID 唔好刪）</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. 電話藍牙保持 HID 連住，唔好刪<br>2. 清 Erro：合埋把尺，拆電等 10 秒再裝，變返 0.00<br>3. 開 V17，連 BLE，等佢自動送 Handshake<br>4. 睇下有冇回 OK / +DATA</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+$('btnClear').onclick=()=>$('log').textContent='';
+let writableChars = [];
+
+$('btnBle').onclick=async()=>{
+  try{
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000fee7-0000-1000-8000-00805f9b34fb','0000ff01-0000-1000-8000-00805f9b34fb','0000fe59-0000-1000-8000-00805f9b34fb','0000180f-0000-1000-8000-00805f9b34fb','0000180a-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連，HID 仲連住未？`);
+    const services = await server.getPrimaryServices();
+    log(`📋 部尺有 ${services.length} 個 Service`);
+    for(const svc of services){
+      const svcShort = svc.uuid.slice(4,8);
+      log(` Service：${svcShort}`);
+      try{
+        const chars = await svc.getCharacteristics();
+        for(const ch of chars){
+          const chShort = ch.uuid.slice(4,8);
+          const props = `notify=${ch.properties.notify} indicate=${ch.properties.indicate} read=${ch.properties.read} write=${ch.properties.write} wrNoResp=${ch.properties.writeWithoutResponse}`;
+          log(`  └─ ${chShort} ${props}`);
+          // 可以寫嘅，記低，之後送 AT 過去
+          if(ch.properties.write || ch.properties.writeWithoutResponse) writableChars.push({ch, name:chShort});
+          // 有 Notify 嘅，全部訂閱，唔好只訂 FEA1
+          if(ch.properties.notify || ch.properties.indicate){
+            try{
+              await ch.startNotifications();
+              log(`     ✅ 已訂閱 ${chShort}`);
+              ch.addEventListener('characteristicvaluechanged', e=>{
+                const u8 = new Uint8Array(e.target.value.buffer);
+                // 試做文字解：+DATA:21.11
+                let txt = '';
+                try{ txt = new TextDecoder().decode(u8); }catch(e){}
+                // 如果係文字 +DATA
+                if(txt.includes('+DATA') || txt.includes('OK') || txt.includes('ERROR')){
+                  log(`📩 ${chShort} 文字：${txt}`);
+                  const m = txt.match(/\+data:[STRIPPED]
+                  if(m){
+                    const v = parseFloat(m[1]);
+                    $('reading').textContent = v.toFixed(2);
+                    log(`   ✅ 真讀數 = ${v.toFixed(2)} mm`);
+                  }
+                  if(txt.includes('OK')) log(`   ✅ 收到 OK，握手成功`);
+                  return;
+                }
+                // 如果唔係文字，印 HEX
+                const h = hex(u8);
+                if(h === '07 10 27 00 70 17 00 00 01 00'){ log(`💓 ${chShort} 心跳包，跳過`); return; }
+                log(`📩 ${chShort} HEX[${h}]`);
+              });
+            }catch(e){ log(`     ❌ 訂閱 ${chShort} 失敗：${e.message}`); }
+          }
+        }
+      }catch(e){ log(`  ❌ 讀 Service ${svcShort} 失敗`); }
+    }
+
+    async function sendAT(cmd){
+      for(const {ch, name} of writableChars){
+        try{
+          const data = new TextEncoder().encode(cmd+'\r\n');
+          if(ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(data);
+          else await ch.writeValueWithResponse(data);
+          log(`>> 已送去 ${name}：${cmd}`);
+        }catch(e){ log(`>> 送去 ${name} 失敗：${e.message}`); }
+      }
+    }
+
+    log(`--- 開始送 Handshake，等 OK ---`);
+    await sendAT('AT+HANDSHAKE');
+    await new Promise(r=>setTimeout(r,2000));
+    await sendAT('AT+OVERTIME=0');
+    await new Promise(r=>setTimeout(r,800));
+    setInterval(()=> sendAT('AT+HEART=1'), 8000);
+    log(`--- 已送 OVERTIME=0 + 每 8 秒 HEART=1，而家慢慢郁把尺，唔好撳 DATA ---`);
+    $('status').textContent='狀態：已連 + 已握手，慢慢郁把尺';
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
