@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V10 搵真讀數</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:56px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:480px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V10 搵真讀數</h2>
+<p class="small">V6 嗰個 10.00 係假嘅，係握手包嘅固定頭。<br>V10 會印晒成個包嘅 HEX，同埋試晒所有位置，睇邊個先係真係跟住把尺變。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. 連咗之後，唔好郁把尺，睇下 Log 收到咩<br>2. 將把尺拉到 0.00，睇下 Log<br>3. 將把尺拉到 20.00，睇下 Log<br>邊一組 HEX 係跟住變，嗰組先係真讀數</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log - 影晒呢版俾我</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+function decodeAt(u8, off){
+  if(u8.length < off+3) return null;
+  let raw = u8[off] | (u8[off+1]<<8) | (u8[off+2]<<16);
+  if(raw & 0x800000) raw -= 0x1000000;
+  return raw/1000;
+}
+$('btnClear').onclick=()=>$('log').textContent='';
+
+$('btnBle').onclick=async()=>{
+  try{
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000ff01-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連`);
+    // 訂晒所有可能嘅 Notify
+    const trySvc = async (svcUuid, charUuid)=>{
+      try{
+        const svc = await server.getPrimaryService(svcUuid);
+        const ch = await svc.getCharacteristic(charUuid);
+        await ch.startNotifications();
+        log(`✅ 已訂閱 ${charUuid.slice(4,8)}`);
+        ch.addEventListener('characteristicvaluechanged', e=>{
+          const u8 = new Uint8Array(e.target.value.buffer);
+          const short = e.target.uuid.slice(4,8);
+          log(`📩 ${short} len=${u8.length} HEX[${hex(u8)}]`);
+          // 唔好再直接當 10.00 係讀數，試晒所有位置
+          for(let off=0; off<=Math.max(0, u8.length-3); off++){
+            const v = decodeAt(u8, off);
+            if(v!==null && Math.abs(v)<300){
+              // 如果係 10.00 嗰個固定值，標明係假
+              const tag = (Math.abs(v-10.00)<0.001) ? '⚠️ 固定 10.00，唔係讀數' : '';
+              log(`   → 位置 ${off} 解做：${v.toFixed(3)} mm ${tag}`);
+            }
+          }
+          log(`   --- 郁把尺，睇下邊個位置嘅數會跟住變，嗰個先係真 ---`);
+        });
+      }catch(e){ log(`訂閱 ${charUuid.slice(4,8)} 失敗：${e.message}`); }
+    };
+    await trySvc(0xFF01, 0xFF03);
+    await trySvc(0xFF01, 0xFF02);
+    await trySvc(0xFEE7, 0xFEA1);
+    await trySvc(0xFEE7, 0xFEA2);
+    log(`--- 而家郁把尺，唔使撳 DATA ---`);
+    $('status').textContent='狀態：已連 BLE，郁把尺試下';
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
