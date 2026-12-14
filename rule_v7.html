@@ -1,1 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V7 HID 版 (BLE 唔 work 就用呢個)</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:72px;font-weight:900;text-align:center;line-height:1.1}
+  #unit{font-size:20px;color:#7dd3fc;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px 16px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0;cursor:pointer}
+  button.secondary{background:#475569} button.green{background:#16a34a} button.orange{background:#ea580c}
+  input{width:100%;padding:12px;border-radius:10px;border:2px solid #0284c7;background:#0f172a;color:#fff;font-size:20px;text-align:center;box-sizing:border-box}
+  #log{background:#020617;border-radius:10px;padding:10px;height:300px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .row{display:flex;gap:8px} .row button{flex:1}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V7 HID 版</h2>
+<p class="small">BLE 唔 work 唔使理，既然 HID 係 work，就用 HID。<br>部尺喺 HID 模式就係一個鍵盤，郁把尺 / 撳掣就會送數。</p>
 
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="unit">mm · HID 模式</div>
+  <div id="status" style="margin-top:8px">狀態：未連接 HID</div>
+  <div class="row">
+    <button id="btnHid">⌨️ 連接 HID (WebHID)</button>
+    <button id="btnFocus" class="green">🎯 撳我，聚焦去輸入框 (鍵盤模式)</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">⌨️ 玩法 1：鍵盤模式 - 最易，唔使任何設定</h3>
+  <p class="small">1. 撳上面綠色掣，聚焦去下面個輸入框<br>2. 郁把尺 / 撳把尺上面粒 Data 掣<br>3. 部尺會好似打字咁，將個數打入下面個框</p>
+  <input id="kbdInput" placeholder="撳上面綠色掣聚焦，之後撳把尺粒掣，個數會打入嚟呢度" autocomplete="off">
+  <div id="kbdResult" class="small" style="margin-top:8px">鍵盤收到：--</div>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">📊 玩法 2：WebHID 模式 - 即時讀，唔使撳掣</h3>
+  <p class="small">1. 撳「連接 HID」，喺彈出嚟嘅 list 揀 UPM 卡尺<br>2. 郁把尺，睇下 Log 有冇 HID Report<br>3. 如果有，上面大字就會即時跳</p>
+  <div id="hidInfo">HID：未連接</div>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">🧾 Log</h3>
+  <div id="log"></div>
+  <button id="btnClear" class="secondary">清除 Log</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(msg){
+  const t=new Date().toLocaleTimeString();
+  $('log').textContent += `[${t}] ${msg}\n`;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function hex(arr){ return [...arr].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+
+// ===== 玩法 1：鍵盤模式 =====
+$('btnFocus').onclick = ()=>{ $('kbdInput').focus(); $('kbdInput').select(); log('已聚焦去輸入框，請撳把尺粒 Data 掣'); };
+$('kbdInput').addEventListener('keydown', e=>{
+  // 部尺打字好快，會逐個字打入嚟，我哋等佢打完 Enter 先解析
+  log(`⌨️ 鍵盤 keydown：key=${e.key} code=${e.code}`);
+});
+$('kbdInput').addEventListener('input', e=>{
+  const val = e.target.value.trim();
+  $('kbdResult').textContent = `鍵盤收到：${val}`;
+  log(`⌨️ 輸入框收到：${val}`);
+  // 試下解析做數
+  const m = val.match(/(-?\d+\.\d+|-?\d+)/);
+  if(m){
+    const v = parseFloat(m[0]);
+    $('reading').textContent = v.toFixed(2);
+    $('unit').textContent = `mm · 鍵盤模式`;
+    log(`  ✅ 鍵盤讀數 = ${v.toFixed(2)} mm`);
+  }
+});
+// 如果部尺係用 Enter 做結尾，一收到 Enter 就自動清框，等下一個數
+$('kbdInput').addEventListener('keydown', e=>{
+  if(e.key==='Enter'){
+    setTimeout(()=>{ $('kbdInput').value=''; }, 100);
+  }
+});
+
+// ===== 玩法 2：WebHID =====
+$('btnHid').onclick = async ()=>{
+  if(!navigator.hid){ alert('呢個瀏覽器唔支援 WebHID，請用電腦 Chrome + HTTPS'); return; }
+  try{
+    log('請求 HID 裝置，請喺彈出嚟嘅 list 揀 UPM 卡尺...');
+    const devices = await navigator.hid.requestDevice({filters:[]});
+    if(devices.length===0){ log('冇揀到'); return; }
+    for(const hid of devices){
+      log(`已揀 HID：${hid.productName} vendor=${hid.vendorId.toString(16)} product=${hid.productId.toString(16)}`);
+      $('hidInfo').textContent = `HID：${hid.productName}`;
+      $('status').textContent = `狀態：已連 HID ${hid.productName}`;
+      if(!hid.opened) await hid.open();
+      log(`HID 已開，請郁把尺 / 撳掣`);
+      hid.addEventListener('inputreport', ev=>{
+        const u8 = new Uint8Array(ev.data.buffer);
+        log(`📩 HID Report ID=${ev.reportId} len=${u8.length} HEX[${hex(u8)}]`);
+        // 試 1：當鍵盤 HID 解，Byte 2 之後係 keycode
+        // 試 2：當原始數據解，Byte 1-3 /1000
+        let decoded = null;
+        if(u8.length>=4){
+          let raw = u8[1] | (u8[2]<<8) | (u8[3]<<16); if(raw & 0x800000) raw-=0x1000000;
+          const v = raw/1000;
+          if(Math.abs(v)<200) decoded = v;
+        }
+        if(u8.length>=4){
+          let raw2 = u8[2] | (u8[3]<<8) | (u8[4]<<16); if(raw2 & 0x800000) raw2-=0x1000000;
+          const v2 = raw2/1000;
+          if(Math.abs(v2)<200 && decoded===null) decoded = v2;
+        }
+        if(decoded!==null){
+          $('reading').textContent = decoded.toFixed(2);
+          $('unit').textContent = `mm · WebHID Report`;
+          log(`  ✅ HID 讀數候選 = ${decoded.toFixed(2)} mm (請對下 LCD)`);
+        } else {
+          // 如果唔係數字格式，可能係鍵盤 keycode，試下解做字
+          // HID 鍵盤：Byte 2-7 係同時撳緊嘅鍵
+          const keyMap = {30:'1',31:'2',32:'3',33:'4',34:'5',35:'6',36:'7',37:'8',38:'9',39:'0',45:'-',46:'=',55:'.',40:'[Enter]'};
+          let chars='';
+          for(let i=2;i<Math.min(8, u8.length);i++){
+            if(u8[i]!==0 && keyMap[u8[i]]) chars += keyMap[u8[i]];
+          }
+          if(chars) log(`  ⌨️ 可能係鍵盤字元：${chars}`);
+        }
+      });
+    }
+  }catch(e){ log('❌ HID 失敗：'+e.message); }
+};
+$('btnClear').onclick = ()=> $('log').textContent='';
+</script>
+</body>
+</html>
