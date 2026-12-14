@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V16 說明書版</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:72px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:400px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V16 說明書版</h2>
+<p class="small">已按說明書：<b style="color:#fde047">HID + BLE 同時連 → AT+HANDSHAKE → 等 OK → AT+OVERTIME=0 → AT+HEART=1</b><br>讀數係文字 <b>+DATA:21.11</b>，唔係二進制。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 1. 連 BLE（唔好刪 HID）</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. 電話藍牙入面，<b>唔好刪 HID</b>，保持 HID 連住<br>2. 清 Erro：合埋把尺，拆電等 10 秒再裝，變返 0.00<br>3. 開 V16，連 BLE<br>4. 等佢自動送 Handshake，睇下有冇回 OK<br>5. 慢慢郁把尺，睇下有冇 +DATA</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+$('btnClear').onclick=()=>$('log').textContent='';
+let heartTimer=null;
+
+$('btnBle').onclick=async()=>{
+  try{
+    // 一定要加 FFE0，先至搵到 FFE2 / FFE3
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000ffe0-0000-1000-8000-00805f9b34fb','0000ff01-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}，HID 記住唔好刪`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連`);
+    const U = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+    const svc = await server.getPrimaryService(U('ffe0'));
+    log(`✅ 搵到 Service FFE0`);
+    const ffe2 = await svc.getCharacteristic(U('ffe2'));
+    const ffe3 = await svc.getCharacteristic(U('ffe3'));
+    // 訂閱 FFE2 + FFE3，兩個都可能係 +DATA
+    for(const [ch, name] of [[ffe2,'FFE2'], [ffe3,'FFE3']]){
+      try{
+        await ch.startNotifications();
+        log(`✅ 已訂閱 ${name} Notify`);
+        ch.addEventListener('characteristicvaluechanged', e=>{
+          const txt = new TextDecoder().decode(e.target.value.buffer);
+          log(`📩 ${name} Notify：${txt}`);
+          // 真讀數格式：+DATA:21.11
+          const m = txt.match(/\+DATA:(-?\d+\.?\d*)/);
+          if(m){
+            const v = parseFloat(m[1]);
+            $('reading').textContent = v.toFixed(2);
+            log(`   ✅ 真讀數 = ${v.toFixed(2)} mm`);
+          }
+          // 握手回應
+          if(txt.includes('OK')) log(`   ✅ 收到 OK，可以送 Heartbeat / Overtime`);
+          if(txt.includes('ERROR')) log(`   ❌ 收到 ERROR，握手失敗`);
+        });
+      }catch(e){ log(`訂閱 ${name} 失敗：${e.message}`); }
+    }
+
+    async function sendAT(cmd){
+      try{
+        const data = new TextEncoder().encode(cmd+'\r\n');
+        if(ffe2.properties.writeWithoutResponse) await ffe2.writeValueWithoutResponse(data);
+        else await ffe2.writeValueWithResponse(data);
+        log(`>> 已送：${cmd}`);
+      }catch(e){ log(`>> 送 ${cmd} 失敗：${e.message}`); }
+    }
+
+    // 1. 先送 Handshake，等 OK
+    await sendAT('AT+HANDSHAKE');
+    log(`--- 等緊 OK，唔好郁住 ---`);
+    await new Promise(r=>setTimeout(r,1500));
+    // 2. 取消超時，一直保持 BLE
+    await sendAT('AT+OVERTIME=0');
+    await new Promise(r=>setTimeout(r,500));
+    // 3. 之後每 8 秒送一次 HEART=1，唔好俾佢超時（預設 10 秒）
+    if(heartTimer) clearInterval(heartTimer);
+    heartTimer = setInterval(()=> sendAT('AT+HEART=1'), 8000);
+    log(`--- 已送 OVERTIME=0 + 開始每 8 秒 HEART=1，而家慢慢郁把尺 ---`);
+    $('status').textContent='狀態：已連 + 已握手，慢慢郁把尺，睇下有冇 +DATA';
+  }catch(e){ log(`❌ 失敗：${e.message}`); }
+};
+</script>
+</body>
+</html>
