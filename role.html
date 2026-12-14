@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPM 卡尺 - V18 重寫版</title>
+<style>
+  body{font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif;margin:0;padding:14px;background:#0f172a;color:#fff}
+  .card{background:#1e293b;border-radius:14px;padding:14px;margin-bottom:12px}
+  #reading{font-size:72px;font-weight:900;text-align:center}
+  #status{font-size:13px;color:#fde047;word-break:break-all}
+  button{background:#0284c7;color:#fff;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:700;width:100%;margin:4px 0}
+  button.secondary{background:#475569}
+  #log{background:#020617;border-radius:10px;padding:10px;height:400px;overflow:auto;font-family:monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+  .small{font-size:12px;color:#94a3b8;line-height:1.6}
+</style>
+</head>
+<body>
+<h2 style="margin:4px 0">📏 UPM 卡尺 - V18 重寫版</h2>
+<p class="small">跟返 V7 / V8 嗰個開到嘅寫法：<b style="color:#fde047">filters + namePrefix UPM_</b>，唔用 acceptAllDevices。<br>流程按說明書：HID 唔刪 → AT+HANDSHAKE → 等 OK → AT+OVERTIME=0 → 郁把尺。</p>
+
+<div class="card">
+  <div id="reading">--.--</div>
+  <div id="status">狀態：未連接</div>
+  <button id="btnBle">🔵 連 BLE</button>
+  <button id="btnClear" class="secondary">清除 Log</button>
+  <p class="small"><b>點試：</b><br>1. HID 保持連住，唔好刪<br>2. 清 Erro：合埋把尺，拆電等 10 秒再裝，變返 0.00<br>3. 撳「連 BLE」，等佢彈出嚟揀 UPM_09130813<br>4. 慢慢郁把尺，唔好撳 DATA</p>
+</div>
+
+<div class="card"><h3 style="margin:0 0 8px">🧾 Log</h3><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+function log(m){ const t=new Date().toLocaleTimeString(); $('log').textContent+=`[${t}] ${m}\n`; $('log').scrollTop=$('log').scrollHeight; }
+function hex(a){ return [...a].map(b=>b.toString(16).padStart(2,'0')).join(' '); }
+$('btnClear').onclick=()=>$('log').textContent='';
+
+$('btnBle').onclick=async()=>{
+  log('你撳咗連 BLE，準備彈出嚟...');
+  try{
+    // 跟返 V7 / V8 嗰個開到嘅寫法，唔用 acceptAllDevices
+    const device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'UPM_'}],
+      optionalServices:['0000fee7-0000-1000-8000-00805f9b34fb','0000ff01-0000-1000-8000-00805f9b34fb','0000fe59-0000-1000-8000-00805f9b34fb','0000180f-0000-1000-8000-00805f9b34fb']
+    });
+    log(`已揀：${device.name}`);
+    const server = await device.gatt.connect();
+    log(`GATT 已連`);
+    const U = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+
+    // 1. 先訂閱 FEE7 → FEA1，呢個係 V7 / V8 一路用到嘅
+    const svcFee = await server.getPrimaryService(U('fee7'));
+    const fea1 = await svcFee.getCharacteristic(U('fea1'));
+    const fea2 = await svcFee.getCharacteristic(U('fea2'));
+    await fea1.startNotifications();
+    log(`✅ 已訂閱 FEA1`);
+    fea1.addEventListener('characteristicvaluechanged', e=>{
+      const u8 = new Uint8Array(e.target.value.buffer);
+      let txt=''; try{ txt=new TextDecoder().decode(u8); }catch(e){}
+      if(txt.includes('+DATA') || txt.includes('OK') || txt.includes('ERROR')){
+        log(`📩 FEA1 文字：${txt}`);
+        const m = txt.match(/\+data:[STRIPPED]
+        if(m){ const v=parseFloat(m[1]); $('reading').textContent=v.toFixed(2); log(`   ✅ 真讀數 = ${v.toFixed(2)} mm`); }
+        return;
+      }
+      const h = hex(u8);
+      if(h==='07 10 27 00 70 17 00 00 01 00'){ log(`💓 FEA1 心跳，跳過`); return; }
+      log(`📩 FEA1 HEX[${h}]`);
+    });
+
+    // 2. 再訂閱 FE59 → 8EC90002，呢個係你 V9 列出嚟，之前冇試過嘅
+    try{
+      const svc59 = await server.getPrimaryService(U('fe59'));
+      const c2 = await svc59.getCharacteristic('8ec90002-f315-4f60-9fb8-838830daea50');
+      await c2.startNotifications();
+      log(`✅ 已訂閱 FE59-8EC90002`);
+      c2.addEventListener('characteristicvaluechanged', e=>{
+        const u8 = new Uint8Array(e.target.value.buffer);
+        let txt=''; try{ txt=new TextDecoder().decode(u8); }catch(e){}
+        if(txt.includes('+DATA')){
+          log(`📩 8EC90002 文字：${txt}`);
+          const m = txt.match(/\+data:[STRIPPED]
+          if(m){ const v=parseFloat(m[1]); $('reading').textContent=v.toFixed(2); log(`   ✅ 真讀數 = ${v.toFixed(2)} mm`); }
+          return;
+        }
+        log(`📩 8EC90002 HEX[${hex(u8)}]`);
+      });
+    }catch(e){ log(`FE59 訂閱失敗，唔緊要：${e.message}`); }
+
+    // 3. 送 Handshake，同 V7 / V8 一樣，一次送一個，唔好狂送
+    async function sendAT(cmd){
+      try{
+        const data = new TextEncoder().encode(cmd+'\r\n');
+        if(fea2.properties.writeWithoutResponse) await fea2.writeValueWithoutResponse(data);
+        else await fea2.writeValueWithResponse(data);
+        log(`>> 已送 FEA2：${cmd}`);
+      }catch(e){ log(`>> 送 ${cmd} 失敗：${e.message}`); }
+    }
+    await sendAT('AT+HANDSHAKE');
+    log(`--- 等緊 OK，唔好郁住，等 2 秒 ---`);
+    await new Promise(r=>setTimeout(r,2000));
+    await sendAT('AT+OVERTIME=0');
+    log(`--- 已送 OVERTIME=0，之後每 8 秒 HEART=1 ---`);
+    setInterval(()=> sendAT('AT+HEART=1'), 8000);
+    log(`--- 而家慢慢郁把尺，唔好撳 DATA ---`);
+    $('status').textContent='狀態：已連 + 已握手，慢慢郁把尺';
+  }catch(e){
+    if(e.message.includes('cancelled')) log(`❌ 你撳咗取消，冇揀到，請再撳一次揀 UPM_09130813`);
+    else log(`❌ 失敗：${e.message}`);
+  }
+};
+</script>
+</body>
+</html>
