@@ -3,58 +3,65 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>E600-TQ 捉最後一次</title>
+<title>E600-TQ 電子尺</title>
 <style>
 body{font-family:sans-serif;background:#0f172a;color:#fff;padding:16px;margin:0}
 .card{background:#1e293b;border-radius:14px;padding:16px;margin-bottom:12px}
-#reading{font-size:60px;font-weight:900;text-align:center}
-button{width:100%;padding:14px;border:0;border-radius:10px;background:#0284c7;color:#fff;font-size:17px;font-weight:700}
-#log{background:#020617;height:380px;overflow:auto;padding:10px;border-radius:10px;font-family:monospace;font-size:13px;white-space:pre-wrap}
+#reading{font-size:64px;font-weight:900;text-align:center}
+#mm{text-align:center;font-size:24px;color:#7dd3fc}
+#raw{text-align:center;color:#fde047;font-family:monospace;word-break:break-all;margin-top:8px}
+button{width:100%;padding:14px;border:0;border-radius:10px;background:#0284c7;color:#fff;font-size:17px;font-weight:700;margin-top:12px}
+#log{background:#020617;height:260px;overflow:auto;padding:10px;border-radius:10px;font-family:monospace;font-size:12px;white-space:pre-wrap}
 </style>
 </head>
 <body>
-<h2>📏 E600-TQ Notify + 主動 Read</h2>
+<h2>📏 E600-TQ 電子尺</h2>
 <div class="card">
   <div id="reading">--.- cm</div>
+  <div id="mm">--.- mm</div>
+  <div id="raw">未連接</div>
   <button id="btn">🔵 連 E600-TQ</button>
-  <p style="color:#94a3b8">連到之後唔使撳其他掣，直接喺把尺做三次讀數，睇 Log 有冇出現嗰個低值。</p>
 </div>
 <div class="card"><div id="log"></div></div>
+
 <script>
 const $=id=>document.getElementById(id);
 const log=m=>{$('log').textContent+=new Date().toLocaleTimeString()+' '+m+'\n';$('log').scrollTop=1e9};
-let last='';
 
-function parse(buf,src){
+function handle(buf){
   const u8=new Uint8Array(buf);
+  const hex=[...u8].map(b=>b.toString(16).padStart(2,'0').toUpperCase()).join('-');
   let txt='';
-  u8.forEach(b=>{if(b>=0x30&&b<=0x39)txt+=String.fromCharCode(b);});
-  if(txt.length<5)return;
-  const val=parseInt(txt.slice(2,5),10)/10*(txt[1]==='1'?-1:1);
-  $('reading').textContent=val.toFixed(1)+' cm';
-  const key=src+txt;
-  if(key!==last){ // 有變化先記，避免洗版
-    log(src+' '+txt+' = '+val.toFixed(1)+' cm');
-    last=key;
+  u8.forEach(b=>{ if(b>=0x30&&b<=0x39) txt+=String.fromCharCode(b); });
+  // txt 例: 01052 = 0 + 1(負) + 052(5.2)
+  // txt 例: 00110 = 0 + 0(正) + 110(11.0)
+  log('📩 '+hex+'  數字="'+txt+'"');
+  $('raw').textContent='HEX: '+hex+' | '+txt;
+  if(txt.length>=5){
+    const sign = txt[1]==='1' ? -1 : 1;
+    const val = parseInt(txt.slice(2,5),10)/10 * sign; // cm
+    $('reading').textContent = val.toFixed(1)+' cm';
+    $('mm').textContent = (val*10).toFixed(1)+' mm';
   }
 }
 
 $('btn').onclick=async()=>{
+  log('準備彈出嚟...');
   try{
     const device=await navigator.bluetooth.requestDevice({
-      filters:[{namePrefix:'E600'}],optionalServices:[0xffb0]
+      filters:[{namePrefix:'E600'}],
+      optionalServices:[0xffb0]
     });
+    log('已揀: '+device.name);
     const server=await device.gatt.connect();
     const svc=await server.getPrimaryService(0xffb0);
     const ch=await svc.getCharacteristic(0xffb2);
     await ch.startNotifications();
-    log('✅ 已連，Notify + 每300ms Read 緊');
-    ch.addEventListener('characteristicvaluechanged',e=>parse(e.target.value.buffer,'[Notify]'));
-    // 主動不停 Read，試下捉唔捉到俾最高值覆蓋之前嗰個低值
-    setInterval(async()=>{
-      try{ parse((await ch.readValue()).buffer,'[Read]  '); }catch(e){}
-    },300);
-  }catch(e){log('❌ '+e.message);}
+    log('✅ 已訂閱 FFB2，慢慢郁把尺');
+    ch.addEventListener('characteristicvaluechanged',e=>handle(e.target.value.buffer));
+    try{ handle((await ch.readValue()).buffer); }catch(e){}
+    device.addEventListener('gattserverdisconnected',()=>log('❌ 已斷開'));
+  }catch(e){ log('❌ '+e.message); }
 };
 </script>
 </body>
