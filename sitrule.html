@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E600-TQ 讀三次</title>
+<style>
+body{font-family:sans-serif;background:#0f172a;color:#fff;padding:16px;margin:0}
+.card{background:#1e293b;border-radius:14px;padding:16px;margin-bottom:12px}
+#reading{font-size:60px;font-weight:900;text-align:center}
+#list{font-size:22px;line-height:1.8;text-align:center}
+.max{color:#4ade80;font-weight:900;font-size:28px}
+button{width:100%;padding:14px;border:0;border-radius:10px;background:#0284c7;color:#fff;font-size:17px;font-weight:700;margin-top:10px}
+button:disabled{background:#475569}
+#btnStart{background:#16a34a}
+#log{background:#020617;height:200px;overflow:auto;padding:10px;border-radius:10px;font-family:monospace;font-size:12px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h2>📏 E600-TQ 讀三次取最高</h2>
+<div class="card">
+  <div id="reading">--.- cm</div>
+  <div id="list">未開始</div>
+  <button id="btn">🔵 連 E600-TQ</button>
+  <button id="btnStart" disabled>▶️ 開始讀三次</button>
+</div>
+<div class="card"><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const log=m=>{$('log').textContent+=new Date().toLocaleTimeString()+' '+m+'\n';$('log').scrollTop=1e9};
+let collecting=false, readings=[];
+
+function render(){
+  if(!readings.length){ $('list').innerHTML='等緊讀數...'; return; }
+  let html=readings.map((v,i)=>{
+    const label=i<2?`第 ${i+1} 次`:'第 3 次 / 裝置回傳';
+    return `${label}：${v.toFixed(1)} cm`;
+  }).join('<br>');
+  if(readings.length>=3){
+    const max=Math.max(...readings);
+    html+=`<br><span class="max">🏆 最高：${max.toFixed(1)} cm</span>`;
+  }
+  $('list').innerHTML=html;
+}
+
+$('btnStart').onclick=()=>{
+  readings=[]; collecting=true;
+  $('btnStart').disabled=true;
+  $('btnStart').textContent='⏳ 讀緊... 0/3';
+  render(); log('--- 開始收集 3 次 ---');
+};
+
+function handle(buf){
+  const u8=new Uint8Array(buf);
+  let txt='';
+  u8.forEach(b=>{ if(b>=0x30&&b<=0x39) txt+=String.fromCharCode(b); });
+  if(txt.length<5) return;
+  const sign=txt[1]==='1'?-1:1;
+  const val=parseInt(txt.slice(2,5),10)/10*sign;
+  $('reading').textContent=val.toFixed(1)+' cm';
+  log('📩 '+txt+' = '+val.toFixed(1)+' cm');
+  if(!collecting) return;
+  // 同上一個完全一樣都照收，因為第三次回傳最高嗰陣就會重複
+  readings.push(val);
+  $('btnStart').textContent=`⏳ 讀緊... ${readings.length}/3`;
+  render();
+  if(readings.length>=3){
+    collecting=false;
+    $('btnStart').disabled=false;
+    $('btnStart').textContent='▶️ 再讀三次';
+    log('🏆 完成，最高 '+Math.max(...readings).toFixed(1)+' cm');
+  }
+}
+
+$('btn').onclick=async()=>{
+  try{
+    const device=await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'E600'}], optionalServices:[0xffb0]
+    });
+    const server=await device.gatt.connect();
+    const svc=await server.getPrimaryService(0xffb0);
+    const ch=await svc.getCharacteristic(0xffb2);
+    await ch.startNotifications();
+    log('✅ 已連 '+device.name+'，撳「開始讀三次」');
+    $('btnStart').disabled=false;
+    ch.addEventListener('characteristicvaluechanged',e=>handle(e.target.value.buffer));
+    device.addEventListener('gattserverdisconnected',()=>log('❌ 已斷開'));
+  }catch(e){ log('❌ '+e.message); }
+};
+</script>
+</body>
+</html>
