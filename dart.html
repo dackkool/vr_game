@@ -261,11 +261,30 @@
     function initVoices() {
       if (!('speechSynthesis' in window)) return;
       const voices = window.speechSynthesis.getVoices();
+
       selectedVoice =
-        voices.find(v => v.lang === 'zh-HK') ||
-        voices.find(v => v.lang.startsWith('zh-TW')) ||
-        voices.find(v => v.lang.startsWith('zh')) ||
+        voices.find(v => {
+          const lang = v.lang.toLowerCase().replace('_', '-');
+          const name = v.name.toLowerCase();
+          return (
+            lang.includes('zh-hk') ||
+            lang.includes('yue') ||
+            name.includes('cantonese') ||
+            name.includes('hong kong') ||
+            name.includes('粵') ||
+            name.includes('廣東')
+          );
+        }) ||
+        voices.find(v => v.lang.toLowerCase().startsWith('zh-tw')) ||
+        voices.find(v => v.lang.toLowerCase().startsWith('zh')) ||
         null;
+
+      if (selectedVoice) {
+        console.log('目前選用的語音:', selectedVoice.name, selectedVoice.lang);
+      } else {
+        console.warn('找不到任何中文語音');
+      }
+
     }
     if ('speechSynthesis' in window) {
       initVoices();
