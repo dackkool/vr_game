@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>怪獸英文射擊大挑戰</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #102027; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+    canvas#gameCanvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+    .hud {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 10;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      pointer-events: none;
+    }
+    .pill {
+      pointer-events: auto; background: rgba(10, 20, 30, 0.72); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; padding: 8px 16px;
+      font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px;
+    }
+    button, select {
+      pointer-events: auto; border: none; border-radius: 999px; padding: 9px 16px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    button.primary { background: #22c55e; color: #052e16; }
+    button.secondary { background: #38bdf8; color: #082f49; }
+    #camPreview {
+      position: fixed; right: 16px; bottom: 16px; width: 190px; height: 142px;
+      border-radius: 14px; border: 2px solid rgba(255,255,255,0.35);
+      transform: scaleX(-1); object-fit: cover; z-index: 10; background: #000;
+    }
+    #resultModal {
+      position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,0.82);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card {
+      background: #172554; border: 2px solid #60a5fa; border-radius: 24px;
+      max-width: 540px; width: 100%; padding: 24px; text-align: center;
+    }
+    .modal-card img { width: 100%; border-radius: 14px; margin: 14px 0; background: #000; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    a.wa-btn {
+      text-decoration: none; background: #25d366; color: #052e16;
+      padding: 10px 18px; border-radius: 999px; font-weight: 800;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <video id="camPreview" playsinline muted></video>
+
+  <div class="hud">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div class="pill">🎯 目標：<span id="targetWord">-</span></div>
+      <div class="pill">⭐ 分數：<span id="score">0</span></div>
+      <div class="pill">⏱️ 時間：<span id="timer">03:00</span></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <select id="levelSelect">
+        <option value="p12">小一至小二</option>
+        <option value="p34">小三至小四</option>
+        <option value="p56">小五至小六</option>
+      </select>
+      <button class="secondary" id="speakBtn">🔊 重聽</button>
+      <button class="primary" id="startBtn">開始 3 分鐘遊戲</button>
+    </div>
+  </div>
+
+  <div id="resultModal">
+    <div class="modal-card">
+      <h2>🎉 挑戰完成！</h2>
+      <p id="summaryText" style="margin-top:6px;font-size:18px;"></p>
+      <img id="snapshotImg" alt="玩家戰績照" />
+      <div class="actions">
+        <a id="waShare" class="wa-btn" target="_blank" rel="noopener">WhatsApp 分享</a>
+        <button class="secondary" id="downloadBtn">下載戰績照</button>
+        <button class="primary" id="replayBtn">再玩一次</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script>
+    const BANKS = {
+      p12: ['cat','dog','sun','book','fish','bird','milk','tree','apple','ball','happy','school'],
+      p34: ['planet','bridge','garden','library','weather','monster','rainbow','bicycle','morning','kitchen'],
+      p56: ['adventure','astronomy','dictionary','environment','temperature','imagination','discover','celebrate']
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const video = document.getElementById('camPreview');
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+    const targetEl = document.getElementById('targetWord');
+    const levelSelect = document.getElementById('levelSelect');
+
+    let score = 0, timeLeft = 180, running = false, targetWord = '';
+    let monsters = [], particles = [], crosshair = { x: 0.5, y: 0.5 };
+    let prevIndexY = null, shootCooldown = 0, lastLoopTime = 0, timerId = null;
+
+    function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+    addEventListener('resize', resize); resize();
+
+    function speak(word) {
+      if (!('speechSynthesis' in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(word);
+      u.lang = 'en-US'; u.rate = 0.9;
+      speechSynthesis.speak(u);
+    }
+
+    function playHitSound(ok) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ac = new AudioCtx();
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = ok ? 'triangle' : 'sawtooth';
+      osc.frequency.value = ok ? 660 : 180;
+      g.gain.value = 0.15;
+      osc.connect(g); g.connect(ac.destination);
+      osc.start(); osc.stop(ac.currentTime + 0.16);
+    }
+
+    function pickTarget() {
+      const pool = BANKS[levelSelect.value];
+      targetWord = pool[Math.floor(Math.random() * pool.length)];
+      targetEl.textContent = targetWord.toUpperCase();
+      speak(targetWord);
+      if (!monsters.some(m => m.word === targetWord)) spawnMonster(targetWord);
+    }
+
+    function spawnMonster(forcedWord) {
+      const pool = BANKS[levelSelect.value];
+      const word = forcedWord || pool[Math.floor(Math.random() * pool.length)];
+      const fromLeft = Math.random() < 0.5;
+      monsters.push({
+        word,
+        x: fromLeft ? -80 : canvas.width + 80,
+        y: 120 + Math.random() * (canvas.height - 240),
+        vx: (fromLeft ? 1 : -1) * (55 + Math.random() * 55),
+        r: 42,
+        hue: Math.floor(Math.random() * 360)
+      });
+    }
+
+    function fireAt(nx, ny) {
+      if (!running || shootCooldown > 0) return;
+      shootCooldown = 0.45;
+      const x = nx * canvas.width, y = ny * canvas.height;
+      const hitIdx = monsters.findIndex(m => Math.hypot(m.x - x, m.y - y) <= m.r + 22);
+      if (hitIdx !== -1) {
+        const m = monsters[hitIdx];
+        monsters.splice(hitIdx, 1);
+        const ok = m.word === targetWord;
+        playHitSound(ok);
+        if (ok) score += m.word.length * 20;
+        else score = Math.max(0, score - 10);
+        scoreEl.textContent = score;
+        for (let i = 0; i < 18; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 80 + Math.random() * 200;
+          particles.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, life: 0.6, color: ok ? '#4ade80' : '#f87171' });
+        }
+        if (ok) pickTarget();
+      }
+    }
+
+    canvas.addEventListener('pointermove', e => { crosshair = { x: e.clientX / canvas.width, y: e.clientY / canvas.height }; });
+    canvas.addEventListener('pointerdown', e => { crosshair = { x: e.clientX / canvas.width, y: e.clientY / canvas.height }; fireAt(crosshair.x, crosshair.y); });
+
+    async function initCamera() {
+      if (!window.Hands || !window.Camera) return;
+      const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+      hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.65, minTrackingConfidence: 0.6 });
+      hands.onResults(res => {
+        const lm = res.multiHandLandmarks?.[0];
+        if (!lm) { prevIndexY = null; return; }
+        const indexTip = lm[8], indexPip = lm[6], middlePip = lm[10], ringPip = lm[14], pinkyPip = lm[18];
+        const isPistol = indexTip.y < indexPip.y && lm[12].y > middlePip.y && lm[16].y > ringPip.y && lm[20].y > pinkyPip.y;
+        crosshair = { x: 1 - indexTip.x, y: indexTip.y };
+        if (isPistol && prevIndexY !== null && (prevIndexY - indexTip.y) > 0.045) {
+          fireAt(crosshair.x, crosshair.y);
+        }
+        prevIndexY = indexTip.y;
+      });
+      try {
+        const cam = new Camera(video, { onFrame: async () => { await hands.send({ image: video }); }, width: 640, height: 480 });
+        await cam.start();
+      } catch (e) { console.warn('鏡頭未啟用，可改用滑鼠/觸控射擊', e); }
+    }
+
+    function finishGame() {
+      running = false; clearInterval(timerId);
+      const snap = document.createElement('canvas');
+      snap.width = 640; snap.height = 360;
+      const sctx = snap.getContext('2d');
+      if (video.readyState >= 2) {
+        sctx.save(); sctx.translate(640, 0); sctx.scale(-1, 1);
+        sctx.drawImage(video, 0, 0, 640, 360); sctx.restore();
+      } else {
+        sctx.fillStyle = '#0f172a'; sctx.fillRect(0, 0, 640, 360);
+      }
+      sctx.fillStyle = 'rgba(0,0,0,0.45)'; sctx.fillRect(0, 260, 640, 100);
+      sctx.fillStyle = '#fff'; sctx.font = 'bold 28px sans-serif';
+      sctx.fillText(`級別：${levelSelect.options[levelSelect.selectedIndex].text}　分數：${score}`, 24, 320);
+
+      const url = snap.toDataURL('image/png');
+      document.getElementById('snapshotImg').src = url;
+      document.getElementById('summaryText').textContent = `級別：${levelSelect.options[levelSelect.selectedIndex].text}｜最終分數：${score} 分`;
+      const msg = encodeURIComponent(`我在「怪獸英文射擊大挑戰」拿到 ${score} 分（${levelSelect.options[levelSelect.selectedIndex].text}）！`);
+      document.getElementById('waShare').href = `https://wa.me/?text=${msg}`;
+      document.getElementById('downloadBtn').onclick = () => {
+        const a = document.createElement('a'); a.href = url; a.download = 'monster-shooter-score.png'; a.click();
+      };
+      document.getElementById('resultModal').style.display = 'flex';
+    }
+
+    function startGame() {
+      score = 0; timeLeft = 180; running = true; monsters = []; particles = [];
+      scoreEl.textContent = '0';
+      document.getElementById('resultModal').style.display = 'none';
+      for (let i = 0; i < 5; i++) spawnMonster();
+      pickTarget();
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        timeLeft--;
+        const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+        const s = String(timeLeft % 60).padStart(2, '0');
+        timerEl.textContent = `${m}:${s}`;
+        if (timeLeft <= 0) finishGame();
+      }, 1000);
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - (lastLoopTime || now)) / 1000);
+      lastLoopTime = now;
+      if (shootCooldown > 0) shootCooldown -= dt;
+
+      ctx.fillStyle = '#0f2942';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (running) {
+        if (monsters.length < 6) spawnMonster();
+        for (const m of monsters) {
+          m.x += m.vx * dt;
+          if (m.x < -120) m.x = canvas.width + 100;
+          if (m.x > canvas.width + 120) m.x = -100;
+
+          ctx.fillStyle = `hsl(${m.hue},75%,55%)`;
+          ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(m.word, m.x, m.y - m.r - 12);
+        }
+      }
+
+      particles = particles.filter(p => p.life > 0);
+      for (const p of particles) {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 6, 6);
+      }
+
+      const cx = crosshair.x * canvas.width, cy = crosshair.y * canvas.height;
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cy, 20, 0, Math.PI * 2); ctx.stroke();
+
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('startBtn').onclick = startGame;
+    document.getElementById('replayBtn').onclick = startGame;
+    document.getElementById('speakBtn').onclick = () => targetWord && speak(targetWord);
+    initCamera();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
