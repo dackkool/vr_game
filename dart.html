@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>長者體感飛鏢預測遊戲</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 50%, #fed7aa 100%);
+      color: #431407;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 倒數動畫 */
+    @keyframes popIn {
+      0% { transform: scale(0.4); opacity: 0; }
+      60% { transform: scale(1.15); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .countdown-pop {
+      animation: popIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 飛鏢靶容器陰影 */
+    .board-shadow {
+      box-shadow: 0 20px 45px rgba(67, 20, 7, 0.25), 0 0 0 10px #78350f, 0 0 0 14px #f59e0b;
+    }
+
+    /* 攝影機鏡像翻轉 */
+    .mirror-video {
+      transform: scaleX(-1);
+    }
+
+    /* 按鈕立體感 */
+    .btn-warm {
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      box-shadow: 0 5px 0 rgba(120, 53, 15, 0.35);
+    }
+    .btn-warm:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 rgba(120, 53, 15, 0.35);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-3 sm:p-5">
+
+  <!-- 頂部大型狀態列 -->
+  <header class="w-full max-w-6xl mx-auto bg-white/95 backdrop-blur rounded-3xl shadow-lg border-4 border-amber-400 p-4 mb-4">
+    <div class="flex flex-col lg:flex-row items-center justify-between gap-4">
+      
+      <!-- 標題與分數區 -->
+      <div class="flex flex-wrap items-center justify-center lg:justify-start gap-4 sm:gap-6">
+        <div class="text-center lg:text-left">
+          <h1 class="text-2xl sm:text-3xl font-black text-amber-900 tracking-wide">🎯 體感飛鏢預測</h1>
+          <p class="text-sm sm:text-base font-bold text-amber-700">對準鏡頭比 👌 OK 即開始</p>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="bg-amber-100 border-2 border-amber-500 rounded-2xl px-4 py-2 text-center min-w-[110px]">
+            <div class="text-xs sm:text-sm font-bold text-amber-800">目前總分</div>
+            <div id="totalScore" class="text-3xl sm:text-4xl font-black text-red-700 leading-none mt-1">0</div>
+          </div>
+          <div class="bg-orange-100 border-2 border-orange-400 rounded-2xl px-4 py-2 text-center min-w-[100px]">
+            <div class="text-xs sm:text-sm font-bold text-orange-800">回合 / 鏢數</div>
+            <div id="roundDisplay" class="text-2xl sm:text-3xl font-black text-orange-900 leading-none mt-1">1 / 3</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 狀態訊息橫幅 -->
+      <div class="flex-1 w-full lg:w-auto text-center bg-amber-900 text-amber-50 rounded-2xl px-5 py-3 shadow-inner">
+        <div id="statusText" class="text-xl sm:text-2xl font-black tracking-wide">
+          正在啟動鏡頭與手勢辨識…
+        </div>
+        <div id="subStatusText" class="text-sm sm:text-base text-amber-200 font-bold mt-0.5">
+          請允許瀏覽器使用鏡頭權限，或按下方「模擬擲鏢」測試
+        </div>
+      </div>
+    </div>
+
+    <!-- 控制按鈕列 -->
+    <div class="mt-4 pt-3 border-t-2 border-amber-200 flex flex-wrap items-center justify-center lg:justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+        <button id="btnSimulate" class="btn-warm bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base sm:text-lg px-5 py-2.5 rounded-2xl cursor-pointer">
+          🎲 模擬擲鏢測試
+        </button>
+        <button id="btnRestart" class="btn-warm bg-amber-500 hover:bg-amber-600 text-amber-950 font-black text-base sm:text-lg px-5 py-2.5 rounded-2xl cursor-pointer">
+          🔄 重新開始
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+        <button id="btnVoice" class="btn-warm bg-sky-600 hover:bg-sky-700 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer">
+          🔊 語音提示：開
+        </button>
+        <button id="btnEasyMode" class="btn-warm bg-rose-600 hover:bg-rose-700 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer">
+          💖 長者友善模式：開
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主遊戲區域 -->
+  <main class="w-full max-w-6xl mx-auto flex-1 flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-8 relative">
+
+    <!-- 左側／中央：大型標準飛鏢靶 -->
+    <section class="relative flex flex-col items-center justify-center">
+      <div class="relative w-[88vw] max-w-[560px] aspect-square rounded-full board-shadow bg-stone-900 overflow-hidden">
+        <canvas id="dartboardCanvas" class="w-full h-full block"></canvas>
+
+        <!-- 中央超大倒數／結果遮罩 -->
+        <div id="overlayBanner" class="pointer-events-none absolute inset-0 flex items-center justify-center hidden">
+          <div id="overlayText" class="text-[7rem] sm:text-[9rem] font-black text-white drop-shadow-[0_8px_16px_rgba(0,0,0,0.9)]">
+            3
+          </div>
+        </div>
+      </div>
+
+      <!-- 單次預測評語卡片 -->
+      <div id="feedbackCard" class="mt-5 w-full max-w-[560px] bg-white border-4 border-amber-400 rounded-3xl p-4 shadow-md text-center min-h-[92px] flex flex-col justify-center">
+        <div id="lastHitTitle" class="text-2xl sm:text-3xl font-black text-amber-900">
+          尚未擲鏢
+        </div>
+        <div id="lastHitComment" class="text-base sm:text-lg font-bold text-amber-700 mt-1">
+          比出 👌 OK 手勢並保持 0.8 秒，即可開始倒數！
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：即時鏡頭預覽與手勢進度 + 歷史紀錄 -->
+    <aside class="w-full lg:w-[340px] flex flex-col gap-4">
+      
+      <!-- 鏡頭與骨架預覽框 -->
+      <div class="bg-white border-4 border-amber-500 rounded-3xl p-3 shadow-lg">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <span class="font-black text-lg text-amber-900">📷 手勢偵測畫面</span>
+          <span id="gestureBadge" class="text-xs sm:text-sm font-black px-3 py-1 rounded-full bg-stone-200 text-stone-700">
+            等待手勢
+          </span>
+        </div>
+
+        <div class="relative w-full aspect-[4/3] bg-stone-900 rounded-2xl overflow-hidden border-2 border-amber-300">
+          <!-- 隱藏的原始 video 元素供 MediaPipe 使用 -->
+          <video id="inputVideo" class="hidden" playsinline></video>
+          <!-- 顯示鏡像畫面與骨架的 canvas -->
+          <canvas id="cameraCanvas" class="w-full h-full object-cover mirror-video block"></canvas>
+
+          <!-- OK 手勢穩定度進度條 -->
+          <div id="okProgressWrap" class="absolute bottom-2 left-2 right-2 bg-black/60 rounded-full h-5 p-1 hidden">
+            <div id="okProgressBar" class="bg-emerald-400 h-full rounded-full transition-all duration-75" style="width: 0%;"></div>
+          </div>
+
+          <!-- 鏡頭錯誤提示 -->
+          <div id="cameraFallback" class="absolute inset-0 flex flex-col items-center justify-center bg-stone-900/90 text-amber-100 p-4 text-center hidden">
+            <div class="text-4xl mb-2">📷</div>
+            <p class="font-bold text-base">未能開啟鏡頭</p>
+            <p class="text-xs text-amber-200 mt-1">請確認已允許權限，或直接使用「模擬擲鏢測試」遊玩。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 本回合投擲紀錄 -->
+      <div class="bg-white/95 border-4 border-amber-300 rounded-3xl p-4 shadow-md">
+        <h2 class="font-black text-lg text-amber-900 mb-2">📝 投擲紀錄</h2>
+        <ul id="historyList" class="space-y-2 text-base font-bold text-amber-950 max-h-[200px] overflow-y-auto pr-1">
+          <li class="text-amber-700/80 text-center py-4">暫無紀錄</li>
+        </ul>
+      </div>
+
+      <!-- 操作小貼士 -->
+      <div class="bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 text-sm sm:text-base font-bold text-amber-900 leading-relaxed">
+        <div>1️⃣ 對準鏡頭比出 <span class="text-xl">👌</span> OK 手勢</div>
+        <div>2️⃣ 聽到「3、2、1、擲！」時向前揮手</div>
+        <div>3️⃣ 系統會預測落點並畫出誤差光圈</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 遊戲結束結算彈窗（自訂 Modal，不使用 alert） -->
+  <div id="summaryModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-white border-8 border-amber-400 rounded-[2rem] max-w-md w-full p-6 text-center shadow-2xl">
+      <div class="text-6xl mb-2">🏆</div>
+      <h2 class="text-3xl font-black text-amber-900">回合完成！</h2>
+      <p class="text-lg font-bold text-amber-700 mt-2">您這 3 鏢的總得分是：</p>
+      <div id="modalFinalScore" class="text-6xl font-black text-red-700 my-4">0</div>
+      <p id="modalPraise" class="text-xl font-black text-emerald-700 mb-6">表現非常棒！再玩一局吧！</p>
+      <button id="btnModalRestart" class="btn-warm w-full bg-amber-500 hover:bg-amber-600 text-amber-950 font-black text-2xl py-3.5 rounded-2xl cursor-pointer">
+        🔄 再玩一局
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. 全域狀態與遊戲參數
+     *************************************************************************/
+    const DART_SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+    const MAX_DARTS = 3; // 一回合 3 鏢
+
+    const state = {
+      phase: 'IDLE',          // IDLE | COUNTDOWN | THROWING | RESULT | GAMEOVER
+      totalScore: 0,
+      dartsThrown: 0,
+      darts: [],              // 已投出的飛鏢資料 [{x, y, errorRadius, label, score}]
+      voiceEnabled: true,
+      easyMode: true,         // 長者友善模式：落點更集中、誤差較小
+      okHoldStart: null,      // OK 手勢開始時間 (ms)
+      okHoldRequired: 800,    // 需穩定維持 0.8 秒
+      throwStartTime: 0,
+      throwSamples: [],       // 倒數結束後記錄手部軌跡樣本
+      throwTimeoutId: null,
+      countdownTimers: [],
+      cameraActive: false
+    };
+
+    // DOM 元素
+    const dartboardCanvas = document.getElementById('dartboardCanvas');
+    const dartCtx = dartboardCanvas.getContext('2d');
+    const cameraCanvas = document.getElementById('cameraCanvas');
+    const camCtx = cameraCanvas.getContext('2d');
+    const inputVideo = document.getElementById('inputVideo');
+
+    const totalScoreEl = document.getElementById('totalScore');
+    const roundDisplayEl = document.getElementById('roundDisplay');
+    const statusTextEl = document.getElementById('statusText');
+    const subStatusTextEl = document.getElementById('subStatusText');
+    const overlayBannerEl = document.getElementById('overlayBanner');
+    const overlayTextEl = document.getElementById('overlayText');
+    const lastHitTitleEl = document.getElementById('lastHitTitle');
+    const lastHitCommentEl = document.getElementById('lastHitComment');
+    const gestureBadgeEl = document.getElementById('gestureBadge');
+    const okProgressWrapEl = document.getElementById('okProgressWrap');
+    const okProgressBarEl = document.getElementById('okProgressBar');
+    const cameraFallbackEl = document.getElementById('cameraFallback');
+    const historyListEl = document.getElementById('historyList');
+    const summaryModalEl = document.getElementById('summaryModal');
+    const modalFinalScoreEl = document.getElementById('modalFinalScore');
+    const modalPraiseEl = document.getElementById('modalPraise');
+
+    const btnSimulate = document.getElementById('btnSimulate');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnVoice = document.getElementById('btnVoice');
+    const btnEasyMode = document.getElementById('btnEasyMode');
+    const btnModalRestart = document.getElementById('btnModalRestart');
+
+    /*************************************************************************
+     * 2. 語音提示（Web Speech API，優先挑選粵語或繁體中文）
+     *************************************************************************/
+    let selectedVoice = null;
+    function initVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      selectedVoice =
+        voices.find(v => v.lang === 'zh-HK') ||
+        voices.find(v => v.lang.startsWith('zh-TW')) ||
+        voices.find(v => v.lang.startsWith('zh')) ||
+        null;
+    }
+    if ('speechSynthesis' in window) {
+      initVoices();
+      window.speechSynthesis.onvoiceschanged = initVoices;
+    }
+
+    function speak(text) {
+      if (!state.voiceEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = selectedVoice ? selectedVoice.lang : 'zh-HK';
+        if (selectedVoice) utter.voice = selectedVoice;
+        utter.rate = 0.95; // 語速稍慢，方便長者聆聽
+        utter.pitch = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        // 忽略瀏覽器語音限制錯誤
+      }
+    }
+
+    /*************************************************************************
+     * 3. 標準飛鏢靶繪製與分數計算
+     *************************************************************************/
+    function resizeDartboardCanvas() {
+      const rect = dartboardCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      dartboardCanvas.width = Math.max(300, Math.floor(rect.width * dpr));
+      dartboardCanvas.height = Math.max(300, Math.floor(rect.height * dpr));
+      drawDartboard();
+    }
+
+    function drawDartboard() {
+      const w = dartboardCanvas.width;
+      const h = dartboardCanvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const outerRadius = Math.min(w, h) * 0.46; // 整體外框
+      const boardRadius = outerRadius * 0.84;   // 雙倍環外緣
+
+      dartCtx.clearRect(0, 0, w, h);
+
+      // 背景黑圈（含數字區）
+      dartCtx.beginPath();
+      dartCtx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+      dartCtx.fillStyle = '#1c1917';
+      dartCtx.fill();
+
+      // 各環半徑比例（標準比例近似）
+      const rDoubleOuter = boardRadius * 1.00;
+      const rDoubleInner = boardRadius * 0.89;
+      const rTripleOuter = boardRadius * 0.62;
+      const rTripleInner = boardRadius * 0.51;
+      const rBullOuter = boardRadius * 0.14;
+      const rBullInner = boardRadius * 0.065;
+
+      const sliceAngle = (Math.PI * 2) / 20;
+      // 20 分置於正上方 (-90°)
+      const startOffset = -Math.PI / 2 - sliceAngle / 2;
+
+      for (let i = 0; i < 20; i++) {
+        const a0 = startOffset + i * sliceAngle;
+        const a1 = a0 + sliceAngle;
+        const isEven = i % 2 === 0;
+
+        // 雙倍環 (外圈)
+        drawRingSlice(cx, cy, rDoubleInner, rDoubleOuter, a0, a1, isEven ? '#dc2626' : '#16a34a');
+        // 外單倍區
+        drawRingSlice(cx, cy, rTripleOuter, rDoubleInner, a0, a1, isEven ? '#1c1917' : '#fef3c7');
+        // 三倍環
+        drawRingSlice(cx, cy, rTripleInner, rTripleOuter, a0, a1, isEven ? '#dc2626' : '#16a34a');
+        // 內單倍區
+        drawRingSlice(cx, cy, rBullOuter, rTripleInner, a0, a1, isEven ? '#1c1917' : '#fef3c7');
+
+        // 數字標籤
+        const midAngle = (a0 + a1) / 2;
+        const labelR = outerRadius * 0.925;
+        const lx = cx + Math.cos(midAngle) * labelR;
+        const ly = cy + Math.sin(midAngle) * labelR;
+
+        dartCtx.save();
+        dartCtx.fillStyle = '#fef3c7';
+        dartCtx.font = `900 ${Math.round(outerRadius * 0.095)}px "Noto Sans TC", sans-serif`;
+        dartCtx.textAlign = 'center';
+        dartCtx.textBaseline = 'middle';
+        dartCtx.fillText(String(DART_SEGMENTS[i]), lx, ly);
+        dartCtx.restore();
+      }
+
+      // 外紅心 (25 分)
+      dartCtx.beginPath();
+      dartCtx.arc(cx, cy, rBullOuter, 0, Math.PI * 2);
+      dartCtx.fillStyle = '#16a34a';
+      dartCtx.fill();
+      dartCtx.lineWidth = Math.max(1.5, boardRadius * 0.008);
+      dartCtx.strokeStyle = '#e7e5e4';
+      dartCtx.stroke();
+
+      // 內紅心 (50 分)
+      dartCtx.beginPath();
+      dartCtx.arc(cx, cy, rBullInner, 0, Math.PI * 2);
+      dartCtx.fillStyle = '#dc2626';
+      dartCtx.fill();
+      dartCtx.stroke();
+
+      // 繪製已投出的飛鏢與預測誤差光圈
+      state.darts.forEach((dart, idx) => {
+        const px = cx + dart.nx * boardRadius;
+        const py = cy + dart.ny * boardRadius;
+        const isLatest = idx === state.darts.length - 1;
+
+        // 預測誤差光圈
+        dartCtx.save();
+        dartCtx.beginPath();
+        dartCtx.arc(px, py, dart.errorRadius * boardRadius, 0, Math.PI * 2);
+        dartCtx.fillStyle = isLatest ? 'rgba(56, 189, 248, 0.28)' : 'rgba(56, 189, 248, 0.10)';
+        dartCtx.fill();
+        dartCtx.lineWidth = isLatest ? 3 : 1.5;
+        dartCtx.setLineDash([8, 6]);
+        dartCtx.strokeStyle = isLatest ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
+        dartCtx.stroke();
+        dartCtx.restore();
+
+        // 飛鏢本體（高對比立體標記）
+        dartCtx.save();
+        // 尾羽陰影
+        dartCtx.beginPath();
+        dartCtx.arc(px, py, boardRadius * 0.055, 0, Math.PI * 2);
+        dartCtx.fillStyle = 'rgba(0,0,0,0.45)';
+        dartCtx.fill();
+
+        // 尾翼十字
+        dartCtx.strokeStyle = '#facc15';
+        dartCtx.lineWidth = Math.max(3, boardRadius * 0.022);
+        dartCtx.beginPath();
+        dartCtx.moveTo(px - boardRadius * 0.055, py - boardRadius * 0.055);
+        dartCtx.lineTo(px + boardRadius * 0.055, py + boardRadius * 0.055);
+        dartCtx.moveTo(px + boardRadius * 0.055, py - boardRadius * 0.055);
+        dartCtx.lineTo(px - boardRadius * 0.055, py + boardRadius * 0.055);
+        dartCtx.stroke();
+
+        // 鏢心圓點
+        dartCtx.beginPath();
+        dartCtx.arc(px, py, boardRadius * 0.028, 0, Math.PI * 2);
+        dartCtx.fillStyle = '#ffffff';
+        dartCtx.fill();
+        dartCtx.lineWidth = 2.5;
+        dartCtx.strokeStyle = '#0f172a';
+        dartCtx.stroke();
+        dartCtx.restore();
+      });
+    }
+
+    function drawRingSlice(cx, cy, rInner, rOuter, a0, a1, fillStyle) {
+      dartCtx.beginPath();
+      dartCtx.arc(cx, cy, rOuter, a0, a1);
+      dartCtx.arc(cx, cy, rInner, a1, a0, true);
+      dartCtx.closePath();
+      dartCtx.fillStyle = fillStyle;
+      dartCtx.fill();
+      dartCtx.lineWidth = Math.max(1, rOuter * 0.006);
+      dartCtx.strokeStyle = '#d6d3d1';
+      dartCtx.stroke();
+    }
+
+    /**
+     * 根據標準化座標 (nx, ny) 計算飛鏢分數
+     * 半徑 1.0 為雙倍環外緣
+     */
+    function calculateDartScore(nx, ny) {
+      const r = Math.hypot(nx, ny);
+      if (r <= 0.065) return { score: 50, label: '內紅心 (50分)！' };
+      if (r <= 0.14)  return { score: 25, label: '外紅心 (25分)！' };
+      if (r > 1.00)   return { score: 0,  label: '脫靶 (0分)' };
+
+      // 計算角度對應的分區
+      let angle = Math.atan2(ny, nx); // -PI ~ PI
+      // 轉為相對於正上方 -PI/2 順時針
+      let adjusted = angle - (-Math.PI / 2 - Math.PI / 20);
+      while (adjusted < 0) adjusted += Math.PI * 2;
+      while (adjusted >= Math.PI * 2) adjusted -= Math.PI * 2;
+
+      const idx = Math.floor(adjusted / ((Math.PI * 2) / 20)) % 20;
+      const base = DART_SEGMENTS[idx];
+
+      if (r >= 0.89 && r <= 1.00) return { score: base * 2, label: `雙倍 ${base} (${base * 2}分)` };
+      if (r >= 0.51 && r <= 0.62) return { score: base * 3, label: `三倍 ${base} (${base * 3}分)` };
+      return { score: base, label: `單倍 ${base} (${base}分)` };
+    }
+
+    /*************************************************************************
+     * 4. 遊戲流程控制：倒數、預測擲鏢、結算
+     *************************************************************************/
+    function clearAllTimers() {
+      state.countdownTimers.forEach(id => clearTimeout(id));
+      state.countdownTimers = [];
+      if (state.throwTimeoutId) {
+        clearTimeout(state.throwTimeoutId);
+        state.throwTimeoutId = null;
+      }
+    }
+
+    function updateStatus(main, sub) {
+      statusTextEl.textContent = main;
+      if (sub !== undefined) subStatusTextEl.textContent = sub;
+    }
+
+    function showOverlay(text, colorClass = 'text-white') {
+      overlayBannerEl.classList.remove('hidden');
+      overlayTextEl.className = `text-[6.5rem] sm:text-[9rem] font-black drop-shadow-[0_8px_16px_rgba(0,0,0,0.9)] countdown-pop ${colorClass}`;
+      // 重新觸發動畫
+      overlayTextEl.style.animation = 'none';
+      void overlayTextEl.offsetWidth;
+      overlayTextEl.style.animation = '';
+      overlayTextEl.textContent = text;
+    }
+
+    function hideOverlay() {
+      overlayBannerEl.classList.add('hidden');
+    }
+
+    function startCountdown() {
+      if (state.phase !== 'IDLE') return;
+      state.phase = 'COUNTDOWN';
+      state.okHoldStart = null;
+      okProgressWrapEl.classList.add('hidden');
+      gestureBadgeEl.textContent = '已準備！';
+      gestureBadgeEl.className = 'text-xs sm:text-sm font-black px-3 py-1 rounded-full bg-emerald-500 text-white';
+
+      updateStatus('準備好！即將倒數…', '請保持輕鬆，準備向前揮手擲鏢');
+      speak('準備好！三');
+      showOverlay('3', 'text-amber-300');
+
+      state.countdownTimers.push(setTimeout(() => {
+        showOverlay('2', 'text-orange-300');
+        speak('二');
+      }, 950));
+
+      state.countdownTimers.push(setTimeout(() => {
+        showOverlay('1', 'text-red-300');
+        speak('一');
+      }, 1900));
+
+      state.countdownTimers.push(setTimeout(() => {
+        showOverlay('擲！', 'text-emerald-300');
+        speak('擲！');
+        enterThrowingPhase();
+      }, 2850));
+    }
+
+    function enterThrowingPhase() {
+      state.phase = 'THROWING';
+      state.throwStartTime = performance.now();
+      state.throwSamples = [];
+      updateStatus('擲出！', '請順勢向前或向上揮動手部（偵測中…）');
+
+      // 若 2.0 秒內沒有偵測到明顯揮動，則以目前樣本或預設溫和出手進行預測
+      state.throwTimeoutId = setTimeout(() => {
+        if (state.phase === 'THROWING') {
+          finishThrowPrediction(null, true);
+        }
+      }, 2000);
+    }
+
+    /**
+     * 根據揮臂軌跡樣本或模擬，計算落點並更新畫面
+     */
+    function finishThrowPrediction(vectorInfo, isTimeoutFallback = false) {
+      if (state.phase !== 'THROWING' && !isTimeoutFallback) return;
+      if (state.throwTimeoutId) {
+        clearTimeout(state.throwTimeoutId);
+        state.throwTimeoutId = null;
+      }
+
+      state.phase = 'RESULT';
+      hideOverlay();
+
+      let nx = 0;
+      let ny = 0;
+      let errorRadius = state.easyMode ? 0.14 : 0.22;
+      let comment = '';
+
+      if (vectorInfo) {
+        // 鏡像翻轉：使用者向右揮，螢幕應向右
+        const dx = -vectorInfo.dx;
+        const dy = vectorInfo.dy;
+        const speed = vectorInfo.speed;
+
+        // 映射到 [-0.85, 0.85] 的範圍
+        const scale = state.easyMode ? 0.48 : 0.85;
+        nx = Math.max(-0.95, Math.min(0.95, dx * 4.2 * scale + (Math.random() - 0.5) * 0.16));
+        ny = Math.max(-0.95, Math.min(0.95, dy * 3.8 * scale + (Math.random() - 0.5) * 0.16));
+
+        // 根據穩定度調整誤差光圈
+        errorRadius = Math.min(0.28, Math.max(0.10, (state.easyMode ? 0.11 : 0.16) + speed * 0.08));
+
+        // 生成長者友善評語
+        if (Math.hypot(nx, ny) < 0.22) {
+          comment = '姿勢非常穩健，力道拿捏得剛剛好！';
+        } else if (nx < -0.35) {
+          comment = '出手稍微偏左，下次手肘再放正一點會更準喔！';
+        } else if (nx > 0.35) {
+          comment = '出手稍微偏右，放鬆肩膀再試一次！';
+        } else if (ny < -0.35) {
+          comment = '力道十足，出手稍微偏高，很有活力！';
+        } else {
+          comment = '動作流暢自然，保持這個好節奏！';
+        }
+      } else {
+        // 模擬擲鏢或超時溫和預測
+        const spread = state.easyMode ? 0.42 : 0.82;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.pow(Math.random(), state.easyMode ? 1.5 : 1.0) * spread;
+        nx = Math.cos(angle) * dist;
+        ny = Math.sin(angle) * dist;
+        comment = isTimeoutFallback
+          ? '偵測到動作較輕柔，已為您模擬溫和出手落點！'
+          : '模擬測試出手：姿勢輕鬆自然！';
+      }
+
+      const result = calculateDartScore(nx, ny);
+      state.dartsThrown += 1;
+      state.totalScore += result.score;
+      state.darts.push({
+        nx,
+        ny,
+        errorRadius,
+        score: result.score,
+        label: result.label
+      });
+
+      // 更新介面與飛鏢靶
+      totalScoreEl.textContent = String(state.totalScore);
+      roundDisplayEl.textContent = `${Math.min(state.dartsThrown, MAX_DARTS)} / ${MAX_DARTS}`;
+      lastHitTitleEl.textContent = `預測命中：${result.label}`;
+      lastHitCommentEl.textContent = comment;
+      updateStatus(`預測命中：${result.label}`, comment);
+      speak(`預測命中，${result.label}`);
+      addHistoryItem(state.dartsThrown, result.label, result.score);
+      drawDartboard();
+
+      // 判斷是否結束回合
+      if (state.dartsThrown >= MAX_DARTS) {
+        setTimeout(() => showGameOverModal(), 1600);
+      } else {
+        setTimeout(() => {
+          if (state.phase === 'RESULT') {
+            state.phase = 'IDLE';
+            updateStatus('請比出 👌 OK 手勢準備下一鏢', '或按「模擬擲鏢測試」繼續遊玩');
+          }
+        }, 1800);
+      }
+    }
+
+    function addHistoryItem(dartNum, label, score) {
+      if (dartNum === 1) historyListEl.innerHTML = '';
+      const li = document.createElement('li');
+      li.className = 'flex items-center justify-between bg-amber-50 border border-amber-300 rounded-xl px-3 py-2';
+      li.innerHTML = `<span>第 ${dartNum} 鏢</span><span class="text-red-700 font-black">${label}</span>`;
+      historyListEl.prepend(li);
+    }
+
+    function showGameOverModal() {
+      state.phase = 'GAMEOVER';
+      modalFinalScoreEl.textContent = String(state.totalScore);
+      let praise = '表現非常棒！手感越來越好！';
+      if (state.totalScore >= 100) praise = '太厲害了！簡直是飛鏢高手！';
+      else if (state.totalScore >= 60) praise = '成績相當出色！姿勢很穩健！';
+      modalPraiseEl.textContent = praise;
+      summaryModalEl.classList.remove('hidden');
+      speak(`回合完成！您的總分是 ${state.totalScore} 分。${praise}`);
+    }
+
+    function resetGame() {
+      clearAllTimers();
+      hideOverlay();
+      summaryModalEl.classList.add('hidden');
+      state.phase = 'IDLE';
+      state.totalScore = 0;
+      state.dartsThrown = 0;
+      state.darts = [];
+      state.okHoldStart = null;
+      okProgressWrapEl.classList.add('hidden');
+      totalScoreEl.textContent = '0';
+      roundDisplayEl.textContent = `0 / ${MAX_DARTS}`;
+      lastHitTitleEl.textContent = '尚未擲鏢';
+      lastHitCommentEl.textContent = '比出 👌 OK 手勢並保持 0.8 秒，即可開始倒數！';
+      historyListEl.innerHTML = '<li class="text-amber-700/80 text-center py-4">暫無紀錄</li>';
+      updateStatus('請比出 👌 OK 手勢準備', '穩定維持 0.8 秒就會開始 3、2、1 倒數！');
+      drawDartboard();
+    }
+
+    /*************************************************************************
+     * 5. MediaPipe Hands 手勢辨識（OK 手勢 + 揮臂向量追蹤）
+     *************************************************************************/
+    function distance2D(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    /**
+     * 偵測 OK 手勢：
+     * - 拇指尖 (4) 與食指尖 (8) 距離 < 手掌大小 * 0.38
+     * - 其餘三指 (中指 12, 無名指 16, 小指 20) 相對伸直
+     */
+    function isOkGesture(landmarks) {
+      const wrist = landmarks[0];
+      const thumbTip = landmarks[4];
+      const indexTip = landmarks[8];
+      const middleMcp = landmarks[9];
+      const palmSize = Math.max(0.05, distance2D(wrist, middleMcp));
+
+      const pinchDist = distance2D(thumbTip, indexTip);
+      const isPinching = pinchDist < palmSize * 0.38;
+
+      const isMiddleOpen = distance2D(landmarks[12], wrist) > distance2D(landmarks[10], wrist) * 1.08;
+      const isRingOpen   = distance2D(landmarks[16], wrist) > distance2D(landmarks[14], wrist) * 1.08;
+      const isPinkyOpen  = distance2D(landmarks[20], wrist) > distance2D(landmarks[18], wrist) * 1.08;
+
+      return isPinching && (isMiddleOpen || isRingOpen) && isPinkyOpen;
+    }
+
+    function onHandResults(results) {
+      // 調整 cameraCanvas 解析度符合畫面
+      const cw = cameraCanvas.clientWidth || 320;
+      const ch = cameraCanvas.clientHeight || 240;
+      if (cameraCanvas.width !== cw || cameraCanvas.height !== ch) {
+        cameraCanvas.width = cw;
+        cameraCanvas.height = ch;
+      }
+
+      camCtx.save();
+      camCtx.clearRect(0, 0, cw, ch);
+      camCtx.drawImage(results.image, 0, 0, cw, ch);
+
+      const hasHand = results.multiHandLandmarks && results.multiHandLandmarks.length > 0;
+      if (!hasHand) {
+        gestureBadgeEl.textContent = '未偵測到手部';
+        gestureBadgeEl.className = 'text-xs sm:text-sm font-black px-3 py-1 rounded-full bg-stone-200 text-stone-700';
+        state.okHoldStart = null;
+        okProgressWrapEl.classList.add('hidden');
+        camCtx.restore();
+        return;
+      }
+
+      const landmarks = results.multiHandLandmarks[0];
+      // 畫出手部骨架連線與關鍵點
+      drawConnectors(camCtx, landmarks, HAND_CONNECTIONS, { color: '#38bdf8', lineWidth: 3 });
+      drawLandmarks(camCtx, landmarks, { color: '#facc15', lineWidth: 2, radius: 4 });
+      camCtx.restore();
+
+      const now = performance.now();
+
+      // 階段一：IDLE -> 偵測 OK 手勢準備
+      if (state.phase === 'IDLE') {
+        if (isOkGesture(landmarks)) {
+          if (!state.okHoldStart) state.okHoldStart = now;
+          const elapsed = now - state.okHoldStart;
+          const pct = Math.min(100, Math.round((elapsed / state.okHoldRequired) * 100));
+
+          okProgressWrapEl.classList.remove('hidden');
+          okProgressBarEl.style.width = `${pct}%`;
+          gestureBadgeEl.textContent = `👌 OK 保持中 ${pct}%`;
+          gestureBadgeEl.className = 'text-xs sm:text-sm font-black px-3 py-1 rounded-full bg-emerald-100 text-emerald-800';
+
+          if (elapsed >= state.okHoldRequired) {
+            startCountdown();
+          }
+        } else {
+          state.okHoldStart = null;
+          okProgressWrapEl.classList.add('hidden');
+          gestureBadgeEl.textContent = '請比出 👌 OK';
+          gestureBadgeEl.className = 'text-xs sm:text-sm font-black px-3 py-1 rounded-full bg-amber-100 text-amber-800';
+        }
+      }
+
+      // 階段二：THROWING -> 追蹤揮臂速度向量
+      if (state.phase === 'THROWING') {
+        const wrist = landmarks[0];
+        const indexMcp = landmarks[5];
+        const midX = (wrist.x + indexMcp.x) / 2;
+        const midY = (wrist.y + indexMcp.y) / 2;
+        state.throwSamples.push({ x: midX, y: midY, t: now });
+
+        // 保持最近 8 幀
+        if (state.throwSamples.length > 8) state.throwSamples.shift();
+
+        if (state.throwSamples.length >= 4) {
+          const first = state.throwSamples[0];
+          const last = state.throwSamples[state.throwSamples.length - 1];
+          const dt = Math.max(0.016, (last.t - first.t) / 1000);
+          const dx = last.x - first.x;
+          const dy = last.y - first.y;
+          const dist = Math.hypot(dx, dy);
+          const speed = dist / dt;
+
+          // 當偵測到明顯揮動位移或速度，視為出手
+          if (dist > 0.11 || speed > 0.85) {
+            finishThrowPrediction({ dx, dy, speed }, false);
+          }
+        }
+      }
+    }
+
+    async function initMediaPipeCamera() {
+      try {
+        const hands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.65,
+          minTrackingConfidence: 0.6
+        });
+        hands.onResults(onHandResults);
+
+        const camera = new Camera(inputVideo, {
+          onFrame: async () => {
+            await hands.send({ image: inputVideo });
+          },
+          width: 640,
+          height: 480
+        });
+        await camera.start();
+        state.cameraActive = true;
+        updateStatus('請比出 👌 OK 手勢準備', '鏡頭已就緒，對準鏡頭比 OK 並維持 0.8 秒！');
+      } catch (err) {
+        cameraFallbackEl.classList.remove('hidden');
+        updateStatus('未偵測到鏡頭，可使用模擬模式', '請按「🎲 模擬擲鏢測試」體驗遊戲！');
+      }
+    }
+
+    /*************************************************************************
+     * 6. 按鈕事件綁定與初始化
+     *************************************************************************/
+    btnSimulate.addEventListener('click', () => {
+      if (state.phase === 'GAMEOVER') resetGame();
+      if (state.phase === 'IDLE' || state.phase === 'RESULT') {
+        state.phase = 'THROWING';
+        finishThrowPrediction(null, false);
+      }
+    });
+
+    btnRestart.addEventListener('click', resetGame);
+    btnModalRestart.addEventListener('click', resetGame);
+
+    btnVoice.addEventListener('click', () => {
+      state.voiceEnabled = !state.voiceEnabled;
+      btnVoice.textContent = state.voiceEnabled ? '🔊 語音提示：開' : '🔇 語音提示：關';
+      btnVoice.className = state.voiceEnabled
+        ? 'btn-warm bg-sky-600 hover:bg-sky-700 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer'
+        : 'btn-warm bg-stone-500 hover:bg-stone-600 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer';
+    });
+
+    btnEasyMode.addEventListener('click', () => {
+      state.easyMode = !state.easyMode;
+      btnEasyMode.textContent = state.easyMode ? '💖 長者友善模式：開' : '🎯 標準挑戰模式';
+      btnEasyMode.className = state.easyMode
+        ? 'btn-warm bg-rose-600 hover:bg-rose-700 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer'
+        : 'btn-warm bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base px-4 py-2 rounded-2xl cursor-pointer';
+    });
+
+    window.addEventListener('resize', resizeDartboardCanvas);
+    window.addEventListener('load', () => {
+      resizeDartboardCanvas();
+      initMediaPipeCamera();
+    });
+  </script>
+</body>
+</html>
